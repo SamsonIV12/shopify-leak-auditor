@@ -216,6 +216,16 @@ export async function scanShopifyStore(rawUrl) {
   const flaggedProducts = [];
 
   for (const p of productsData) {
+    const lowerTitle = (p.title || "").toLowerCase();
+    const lowerType = (p.product_type || "").toLowerCase();
+    if (
+      /\b(shipping|gift card|protection|insurance|tip|fee|charge|donation|route)\b/i.test(
+        `${lowerTitle} ${lowerType}`
+      )
+    ) {
+      continue;
+    }
+
     const text = stripHtml(p.body_html);
     const words = countWords(text);
     totalWords += words;
