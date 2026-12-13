@@ -50,7 +50,18 @@ function detectSupportStack(html) {
   if (lower.includes("intercom")) helpdesks.push("Intercom");
   if (lower.includes("reamaze")) helpdesks.push("Re:amaze");
   if (lower.includes("freshdesk")) helpdesks.push("Freshdesk");
-  if (lower.includes("shopify-inbox") || lower.includes("shopifychat")) {
+  if (lower.includes("helpscout") || lower.includes("beacon-v2")) helpdesks.push("Help Scout");
+  if (lower.includes("hs-scripts") || lower.includes("hubspot")) helpdesks.push("HubSpot Chat");
+  if (lower.includes("livechatinc")) helpdesks.push("LiveChat");
+  if (lower.includes("gladly")) helpdesks.push("Gladly");
+  if (lower.includes("kustomer")) helpdesks.push("Kustomer");
+  if (lower.includes("crisp.chat")) helpdesks.push("Crisp");
+  if (lower.includes("tawk.to")) helpdesks.push("Tawk.to");
+  if (
+    lower.includes("shopify-inbox") ||
+    lower.includes("shopifychat") ||
+    lower.includes("inbox.shopify")
+  ) {
     helpdesks.push("Shopify Inbox");
   }
 
@@ -59,14 +70,32 @@ function detectSupportStack(html) {
   if (lower.includes("aftership")) selfServeTools.push("AfterShip");
   if (lower.includes("parcelpanel")) selfServeTools.push("ParcelPanel");
   if (lower.includes("happyreturns")) selfServeTools.push("Happy Returns");
-  if (lower.includes("track-order") || lower.includes("track-your-order")) {
-    selfServeTools.push("Order Tracking Link");
+  if (lower.includes("returngo")) selfServeTools.push("ReturnGO");
+  if (lower.includes("getredo")) selfServeTools.push("Redo");
+  if (lower.includes("malomo")) selfServeTools.push("Malomo");
+  if (lower.includes("wonderment")) selfServeTools.push("Wonderment");
+  if (lower.includes("tracktor")) selfServeTools.push("Tracktor");
+  if (lower.includes("17track")) selfServeTools.push("17Track");
+  if (
+    lower.includes("track-order") ||
+    lower.includes("track-your-order") ||
+    lower.includes("order-tracking") ||
+    lower.includes("order-lookup") ||
+    lower.includes("/apps/track") ||
+    lower.includes("/pages/track") ||
+    lower.includes("/a/returns")
+  ) {
+    selfServeTools.push("Order Tracking / Returns Link");
   }
 
   // Extract visible support emails
   const emailMatches = html.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
   const filteredEmails = [...new Set(emailMatches)].filter(
-    (e) => !e.endsWith(".png") && !e.endsWith(".jpg") && !e.includes("example.com") && !e.includes("sentry")
+    (e) =>
+      !e.endsWith(".png") &&
+      !e.endsWith(".jpg") &&
+      !e.includes("example.com") &&
+      !e.includes("sentry")
   );
 
   return {
