@@ -89,7 +89,7 @@ Return a JSON object with this exact shape:
           },
         }),
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("AI timeout")), 4000)
+          setTimeout(() => reject(new Error("AI timeout")), 7000)
         ),
       ]);
 
