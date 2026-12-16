@@ -3,9 +3,6 @@ import { GoogleGenAI } from "@google/genai";
 const FALLBACK_MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-3.8-flash",
-  "gemini-3.6-flash",
-  "gemini-3.1-flash-lite",
-  "gemini-4-hydrogen",
 ];
 
 export async function generateAiAuditInsights(scan, scoredAudit) {
@@ -75,7 +72,7 @@ Return a JSON object with this exact shape:
       "Second specific hesitation",
       "Third specific hesitation"
     ],
-    "rewrittenDescription": "A ready-to-paste, high-converting product description with a short hook, bulleted Key Specs/Materials/Sizing (using realistic placeholders like [Insert X] only where measurements aren't in the original text), and a shipping/returns reassurance line.",
+    "rewrittenDescription": "A ready-to-paste, high-converting product description with a short hook, bulleted Key Specs/Materials/Sizing, and a shipping/returns reassurance line. Do NOT use [Insert X] brackets inside the description; write clean, natural copy and add a short 'Note for Store Owner: Confirm exact [specs]' line at the very end if measurements are missing.",
     "suggestedAltText": "Concise, descriptive image alt text for this product"
   }
 }
@@ -83,13 +80,18 @@ Return a JSON object with this exact shape:
 
   for (const modelName of FALLBACK_MODELS) {
     try {
-      const response = await ai.models.generateContent({
-        model: modelName,
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json",
-        },
-      });
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model: modelName,
+          contents: prompt,
+          config: {
+            responseMimeType: "application/json",
+          },
+        }),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("AI timeout")), 4000)
+        ),
+      ]);
 
       const rawText = (response.text || "")
         .replace(/^```json\s*/i, "")
@@ -105,7 +107,9 @@ Return a JSON object with this exact shape:
         ...parsed,
       };
     } catch (err) {
-      console.warn(`Model ${modelName} failed (${err?.message || "error"}), trying fallback...`);
+      console.warn(
+        `Model ${modelName} failed (${err?.message || "error"}), trying fallback...`
+      );
     }
   }
 

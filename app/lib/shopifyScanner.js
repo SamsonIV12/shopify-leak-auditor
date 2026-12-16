@@ -16,7 +16,7 @@ function normalizeStoreUrl(rawUrl) {
   return `${parsed.protocol}//${parsed.host}`;
 }
 
-async function safeFetch(url, type = "text", timeoutMs = 6000) {
+async function safeFetch(url, type = "text", timeoutMs = 3500) {
   const res = await fetch(url, {
     headers: FETCH_HEADERS,
     redirect: "follow",

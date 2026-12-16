@@ -39,7 +39,14 @@ export default function Home() {
         body: JSON.stringify({ url: storeToScan }),
       });
 
-      const data = await res.json();
+      const raw = await res.text();
+      let data;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        throw new Error("This store took too long to respond. Please try again.");
+      }
+
       if (!res.ok) {
         throw new Error(data.error || "Audit failed.");
       }
