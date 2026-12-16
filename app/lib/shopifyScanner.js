@@ -329,6 +329,32 @@ export async function scanShopifyStore(rawUrl) {
     .filter((r) => r.status === "fulfilled")
     .map((r) => extractProductSchema(r.value.data));
 
+  // Verify weakest product's live HTML page in case theme sections/metafields are used
+  if (flaggedProducts.length > 0) {
+    try {
+      const topWeak = flaggedProducts[0];
+      const livePage = await safeFetch(topWeak.url, "text", 3500);
+      const $live = cheerio.load(livePage.data);
+      const jsonLdDesc =
+        $live('meta[name="description"]').attr("content") || "";
+      const mainText = $live("main").text().replace(/\s+/g, " ").trim();
+      const liveWords = countWords(jsonLdDesc || mainText);
+
+      if (topWeak.wordCount < 20 && liveWords > topWeak.wordCount) {
+        topWeak.descriptionText = (jsonLdDesc + "\n" + mainText.slice(0, 1200)).trim();
+        topWeak.wordCount = countWords(jsonLdDesc) || topWeak.wordCount;
+        topWeak.issues = topWeak.issues.filter(
+          (i) => !i.startsWith("Thin description")
+        );
+        if (topWeak.issues.length === 0) {
+          topWeak.issues.push("Theme-block description (check materials/care & alt text)");
+        }
+      }
+    } catch {
+      // Keep original /products.json data if live fetch fails
+    }
+  }
+
   const productCount = productsData.length;
 
   return {
