@@ -88,7 +88,6 @@ function detectSupportStack(html) {
     selfServeTools.push("Order Tracking / Returns Link");
   }
 
-  // Extract visible support emails
   const emailMatches = html.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
   const filteredEmails = [...new Set(emailMatches)].filter(
     (e) =>
@@ -153,7 +152,7 @@ function analyzePolicy(html, name) {
     exists: wordCount > 25,
     wordCount,
     hasClearTimeline,
-    excerpt: cleanText.slice(0, 600),
+    excerpt: cleanText.slice(0, 800),
   };
 }
 
@@ -208,7 +207,6 @@ function extractProductSchema(html) {
 export async function scanShopifyStore(rawUrl) {
   const baseUrl = normalizeStoreUrl(rawUrl);
 
-  // Batch 1: Fetch core public endpoints in parallel
   const [homeRes, productsRes, robotsRes, shippingRes, refundRes] =
     await Promise.allSettled([
       safeFetch(baseUrl, "text"),
@@ -234,7 +232,6 @@ export async function scanShopifyStore(rawUrl) {
     throw new Error("Could not reach this website. Please check the URL and try again.");
   }
 
-  // Analyze catalog products
   let totalImages = 0;
   let missingAltImages = 0;
   let totalWords = 0;
@@ -243,6 +240,7 @@ export async function scanShopifyStore(rawUrl) {
   let missingMaterialsOrCare = 0;
   let missingShippingMentions = 0;
   const flaggedProducts = [];
+  const sampleProducts = [];
 
   for (const p of productsData) {
     const lowerTitle = (p.title || "").toLowerCase();
@@ -255,9 +253,19 @@ export async function scanShopifyStore(rawUrl) {
       continue;
     }
 
+    const price = p.variants?.[0]?.price || "";
     const text = stripHtml(p.body_html);
     const words = countWords(text);
     totalWords += words;
+
+    if (sampleProducts.length < 5) {
+      sampleProducts.push({
+        title: p.title,
+        price,
+        url: `${finalBaseUrl}/products/${p.handle}`,
+        description: text.slice(0, 300),
+      });
+    }
 
     const lower = text.toLowerCase();
     const hasSpecs =
@@ -305,6 +313,7 @@ export async function scanShopifyStore(rawUrl) {
       flaggedProducts.push({
         id: p.id,
         title: p.title,
+        price,
         handle: p.handle,
         url: `${finalBaseUrl}/products/${p.handle}`,
         wordCount: words,
@@ -316,10 +325,8 @@ export async function scanShopifyStore(rawUrl) {
     }
   }
 
-  // Sort worst products first
   flaggedProducts.sort((a, b) => b.issueCount - a.issueCount || a.wordCount - b.wordCount);
 
-  // Batch 2: Fetch up to 3 actual product pages to check JSON-LD schema
   const sampleHandles = productsData.slice(0, 3).map((p) => p.handle);
   const productPageResults = await Promise.allSettled(
     sampleHandles.map((handle) => safeFetch(`${finalBaseUrl}/products/${handle}`, "text"))
@@ -383,6 +390,7 @@ export async function scanShopifyStore(rawUrl) {
       totalImages,
       missingAltImages,
       flaggedProducts,
+      sampleProducts,
     },
     schemaSample: schemaChecks,
   };

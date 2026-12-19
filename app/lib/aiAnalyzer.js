@@ -106,19 +106,27 @@ export async function generateAiAuditInsights(scan, scoredAudit) {
 
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
+  const realProductsList = (scan.catalog.sampleProducts || [])
+    .map(
+      (p, idx) =>
+        `${idx + 1}. "${p.title}" (Price: ${p.price || "Not listed"}) -> "${p.description || "No description in body_html"}"`
+    )
+    .join("\n");
+
   const prompt = `
 You are a senior Shopify Conversion Rate Optimization (CRO) Consultant.
-Analyze this raw Shopify store scan and produce a clean, executive-ready CRO audit report.
+Analyze this real Shopify store scan and produce a clean, executive-ready CRO audit report.
 
 RULES & TONE:
-1. Never promise specific percentage conversion gains (do not say "boost sales by 30%"). Frame everything around removing buyer hesitation and making the buying process clear.
-2. Write in plain, direct, human English. Avoid marketing buzzwords, fluff, or robotic filler.
-3. NEVER use em dashes or en dashes anywhere in your output. Use commas or periods instead.
-4. For croOpportunities, provide the TOP 2 major conversion leaks found on this store.
-5. Every opportunity must include ready-to-paste Desktop and Mobile copy, plus 3 numbered visual build/placement notes.
-6. End with a clear verificationNote stating that all product, shipping, and policy claims must be verified by the store owner before publishing.
+1. STRICT GROUNDING RULE: ONLY reference real product names, prices, and return/shipping terms provided in the input data. Never invent products or assume a 30-day return window if the store's policy says otherwise. If a detail is not in the data below, do not guess it.
+2. Never promise specific percentage conversion gains (do not say "boost sales by 30%"). Frame everything around removing buyer hesitation and making the buying process clear.
+3. Write in plain, direct, human English. Avoid marketing buzzwords, fluff, or robotic filler.
+4. NEVER use em dashes or en dashes anywhere in your output. Use commas or periods instead.
+5. For croOpportunities, provide the TOP 2 major conversion leaks found on this store, using the actual product names, prices, and policy facts below.
+6. Every opportunity must include ready-to-paste Desktop and Mobile copy, plus 3 numbered visual build/placement notes.
+7. End with a clear verificationNote stating that all product, shipping, and policy claims must be verified by the store owner before publishing.
 
-STORE DATA:
+REAL SCRAPED STORE DATA:
 - Store URL: ${scan.storeUrl}
 - Overall Leak Score: ${scoredAudit.overallScore}/100
 - Total Products Scanned: ${scan.catalog.productCount}
@@ -129,24 +137,28 @@ STORE DATA:
 - Support Stack Detected: ${
     scan.supportStack.helpdesks.length > 0
       ? scan.supportStack.helpdesks.join(", ")
-      : "None (likely manual email)"
+      : "None detected"
   }
 - Self-Serve Tracking/Returns: ${
     scan.supportStack.selfServeTools.length > 0
       ? scan.supportStack.selfServeTools.join(", ")
       : "None detected"
   }
-- Shipping Policy Exists: ${scan.policies.shipping.exists} (Clear timeline: ${
-    scan.policies.shipping.hasClearTimeline
-  })
-- Refund Policy Exists: ${scan.policies.refund.exists} (Clear timeline: ${
-    scan.policies.refund.hasClearTimeline
-  })
+
+REAL SHIPPING POLICY EXCERPT:
+"${scan.policies.shipping.exists ? scan.policies.shipping.excerpt : "No shipping policy page found."}"
+
+REAL REFUND/RETURN POLICY EXCERPT:
+"${scan.policies.refund.exists ? scan.policies.refund.excerpt : "No refund policy page found."}"
+
+REAL SAMPLE PRODUCTS FROM CATALOG:
+${realProductsList || "No products found."}
 
 WEAKEST PRODUCT TO REWRITE:
 ${
   weakestProduct
     ? `Title: ${weakestProduct.title}
+Price: ${weakestProduct.price || "Not listed"}
 URL: ${weakestProduct.url}
 Current Description: "${weakestProduct.descriptionText.slice(0, 800) || "(Empty)"}"
 Detected Issues: ${weakestProduct.issues.join(", ")}`
@@ -154,9 +166,9 @@ Detected Issues: ${weakestProduct.issues.join(", ")}`
 }
 
 Also include:
-- executiveSummary: 2 to 3 direct sentences explaining the biggest revenue and daily support leaks.
-- predictedDailyTickets: 3 specific repetitive emails this store likely receives daily and why.
-- productRewrite: rewrite for the weakest product above (do NOT use [Insert X] brackets inside the description; add a short 'Note for Store Owner: Confirm exact specs' line at the end if measurements are missing).
+- executiveSummary: 2 to 3 direct sentences explaining the biggest revenue and daily support leaks on this specific store.
+- predictedDailyTickets: 3 specific repetitive emails this store likely receives daily based on the real policies and products above.
+- productRewrite: rewrite for the weakest product above using ONLY facts from its real description/policies (do NOT invent materials, return windows, or [Insert X] brackets; add a short 'Note for Store Owner: Confirm exact specs' line at the end if measurements are missing).
 `;
 
   for (const modelName of FALLBACK_MODELS) {
