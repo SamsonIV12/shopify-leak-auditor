@@ -1,9 +1,98 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, Type } from "@google/genai";
 
 const FALLBACK_MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-3.8-flash",
 ];
+
+const croAuditSchema = {
+  type: Type.OBJECT,
+  properties: {
+    executiveSummary: { type: Type.STRING },
+    predictedDailyTickets: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
+    croOpportunities: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          opportunityHeadline: { type: Type.STRING },
+          opportunityText: { type: Type.STRING },
+          whyItMattersHeadline: { type: Type.STRING },
+          whyItMattersText: { type: Type.STRING },
+          desktopCopy: {
+            type: Type.OBJECT,
+            properties: {
+              superHeadline: { type: Type.STRING },
+              headline: { type: Type.STRING },
+              supportingCopy: { type: Type.STRING },
+              primaryCta: { type: Type.STRING },
+              secondaryCta: { type: Type.STRING },
+            },
+            required: [
+              "superHeadline",
+              "headline",
+              "supportingCopy",
+              "primaryCta",
+              "secondaryCta",
+            ],
+          },
+          mobileCopy: {
+            type: Type.OBJECT,
+            properties: {
+              headline: { type: Type.STRING },
+              supportingCopy: { type: Type.STRING },
+            },
+            required: ["headline", "supportingCopy"],
+          },
+          visualBuildNotes: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+        },
+        required: [
+          "opportunityHeadline",
+          "opportunityText",
+          "whyItMattersHeadline",
+          "whyItMattersText",
+          "desktopCopy",
+          "mobileCopy",
+          "visualBuildNotes",
+        ],
+      },
+    },
+    verificationNote: { type: Type.STRING },
+    productRewrite: {
+      type: Type.OBJECT,
+      properties: {
+        productTitle: { type: Type.STRING },
+        productUrl: { type: Type.STRING },
+        buyerObjections: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+        },
+        rewrittenDescription: { type: Type.STRING },
+        suggestedAltText: { type: Type.STRING },
+      },
+      required: [
+        "productTitle",
+        "productUrl",
+        "buyerObjections",
+        "rewrittenDescription",
+        "suggestedAltText",
+      ],
+    },
+  },
+  required: [
+    "executiveSummary",
+    "predictedDailyTickets",
+    "croOpportunities",
+    "verificationNote",
+    "productRewrite",
+  ],
+};
 
 export async function generateAiAuditInsights(scan, scoredAudit) {
   const weakestProduct = scan.catalog.flaggedProducts[0] || null;
@@ -18,8 +107,16 @@ export async function generateAiAuditInsights(scan, scoredAudit) {
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
   const prompt = `
-You are a senior Shopify CRO (Conversion Rate Optimization) and Customer Support Automation consultant.
-Analyze this real Shopify store scan and return ONLY valid JSON (no markdown, no code fences).
+You are a senior Shopify Conversion Rate Optimization (CRO) Consultant.
+Analyze this raw Shopify store scan and produce a clean, executive-ready CRO audit report.
+
+RULES & TONE:
+1. Never promise specific percentage conversion gains (do not say "boost sales by 30%"). Frame everything around removing buyer hesitation and making the buying process clear.
+2. Write in plain, direct, human English. Avoid marketing buzzwords, fluff, or robotic filler.
+3. NEVER use em dashes or en dashes anywhere in your output. Use commas or periods instead.
+4. For croOpportunities, provide the TOP 2 major conversion leaks found on this store.
+5. Every opportunity must include ready-to-paste Desktop and Mobile copy, plus 3 numbered visual build/placement notes.
+6. End with a clear verificationNote stating that all product, shipping, and policy claims must be verified by the store owner before publishing.
 
 STORE DATA:
 - Store URL: ${scan.storeUrl}
@@ -56,26 +153,10 @@ Detected Issues: ${weakestProduct.issues.join(", ")}`
     : "No product catalog found via /products.json."
 }
 
-Return a JSON object with this exact shape:
-{
-  "executiveSummary": "2-3 direct, practical sentences explaining the biggest revenue and daily support-ticket leaks on this specific store.",
-  "predictedDailyTickets": [
-    "Specific repetitive email #1 this store likely receives daily and why",
-    "Specific repetitive email #2 this store likely receives daily and why",
-    "Specific repetitive email #3 this store likely receives daily and why"
-  ],
-  "productRewrite": {
-    "productTitle": "Exact title of the weakest product (or 'N/A')",
-    "productUrl": "Exact URL (or '')",
-    "buyerObjections": [
-      "Specific question or hesitation a paid-ad visitor would have on this product",
-      "Second specific hesitation",
-      "Third specific hesitation"
-    ],
-    "rewrittenDescription": "A ready-to-paste, high-converting product description with a short hook, bulleted Key Specs/Materials/Sizing, and a shipping/returns reassurance line. Do NOT use [Insert X] brackets inside the description; write clean, natural copy and add a short 'Note for Store Owner: Confirm exact [specs]' line at the very end if measurements are missing.",
-    "suggestedAltText": "Concise, descriptive image alt text for this product"
-  }
-}
+Also include:
+- executiveSummary: 2 to 3 direct sentences explaining the biggest revenue and daily support leaks.
+- predictedDailyTickets: 3 specific repetitive emails this store likely receives daily and why.
+- productRewrite: rewrite for the weakest product above (do NOT use [Insert X] brackets inside the description; add a short 'Note for Store Owner: Confirm exact specs' line at the end if measurements are missing).
 `;
 
   for (const modelName of FALLBACK_MODELS) {
@@ -86,6 +167,7 @@ Return a JSON object with this exact shape:
           contents: prompt,
           config: {
             responseMimeType: "application/json",
+            responseSchema: croAuditSchema,
           },
         }),
         new Promise((_, reject) =>
@@ -93,13 +175,7 @@ Return a JSON object with this exact shape:
         ),
       ]);
 
-      const rawText = (response.text || "")
-        .replace(/^```json\s*/i, "")
-        .replace(/^```\s*/i, "")
-        .replace(/```$/i, "")
-        .trim();
-
-      const parsed = JSON.parse(rawText);
+      const parsed = JSON.parse(response.text);
 
       return {
         available: true,

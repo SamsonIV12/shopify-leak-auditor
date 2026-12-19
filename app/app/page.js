@@ -22,6 +22,7 @@ export default function Home() {
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [copiedReport, setCopiedReport] = useState(false);
 
   async function runAudit(targetUrl) {
     const storeToScan = (targetUrl ?? url).trim();
@@ -90,6 +91,48 @@ export default function Home() {
     navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  }
+
+  function copyCroReport() {
+    if (!result?.aiInsights?.croOpportunities?.length) return;
+    const clean = (str) => String(str || "").replace(/[—–]/g, ", ");
+
+    const sections = result.aiInsights.croOpportunities.map((op) => {
+      const notes = (op.visualBuildNotes || []).map((n) => clean(n)).join("\n");
+      return [
+        `Opportunity: ${clean(op.opportunityHeadline)}`,
+        clean(op.opportunityText),
+        "",
+        `Why it matters: ${clean(op.whyItMattersHeadline)}`,
+        clean(op.whyItMattersText),
+        "",
+        "Recommended Desktop Copy",
+        `• Super headline: ${clean(op.desktopCopy?.superHeadline)}`,
+        `• Headline: ${clean(op.desktopCopy?.headline)}`,
+        `• Supporting copy: ${clean(op.desktopCopy?.supportingCopy)}`,
+        `• Primary CTA: ${clean(op.desktopCopy?.primaryCta)}`,
+        `• Secondary CTA: ${clean(op.desktopCopy?.secondaryCta)}`,
+        "",
+        "Recommended Mobile Copy",
+        `• Headline: ${clean(op.mobileCopy?.headline)}`,
+        `• Supporting copy: ${clean(op.mobileCopy?.supportingCopy)}`,
+        "",
+        "Visual Build Notes (3 Callouts)",
+        notes,
+      ].join("\n");
+    });
+
+    const fullText = [
+      `CRO AUDIT REPORT: ${result.storeUrl}`,
+      "",
+      sections.join("\n\n----------------------------------------\n\n"),
+      "",
+      `Verification Note: ${clean(result.aiInsights.verificationNote)}`,
+    ].join("\n");
+
+    navigator.clipboard.writeText(fullText);
+    setCopiedReport(true);
+    setTimeout(() => setCopiedReport(false), 2000);
   }
 
   return (
@@ -295,6 +338,96 @@ export default function Home() {
                 )}
               </div>
             )}
+            
+            {/* Executive CRO Audit Report */}
+            {result.aiInsights?.available &&
+              result.aiInsights?.croOpportunities?.length > 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                    <div>
+                      <span className="text-xs font-semibold uppercase tracking-wider text-emerald-600">
+                        Executive CRO Report
+                      </span>
+                      <h3 className="text-xl font-bold text-slate-900">
+                        Top Conversion Opportunities &amp; Copy
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={copyCroReport}
+                      className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold cursor-pointer shrink-0"
+                    >
+                      {copiedReport ? "Copied CRO Report!" : "Copy CRO Report"}
+                    </button>
+                  </div>
+
+                  <div className="space-y-8">
+                    {result.aiInsights.croOpportunities.map((op, i) => (
+                      <div
+                        key={i}
+                        className="rounded-xl border border-slate-200 p-5 space-y-4 bg-slate-50/50"
+                      >
+                        <div>
+                          <div className="text-xs font-bold uppercase text-emerald-700">
+                            Opportunity {i + 1}: {op.opportunityHeadline}
+                          </div>
+                          <p className="text-sm text-slate-700 mt-1">
+                            {op.opportunityText}
+                          </p>
+                        </div>
+
+                        <div className="bg-white border border-slate-200 rounded-lg p-3.5">
+                          <div className="text-xs font-bold text-slate-800">
+                            Why it matters: {op.whyItMattersHeadline}
+                          </div>
+                          <p className="text-sm text-slate-600 mt-1">
+                            {op.whyItMattersText}
+                          </p>
+                        </div>
+
+                        <div className="grid sm:grid-cols-2 gap-4">
+                          <div className="bg-white border border-slate-200 rounded-lg p-4 text-sm space-y-1.5">
+                            <div className="text-xs font-bold uppercase text-slate-500 mb-2">
+                              Recommended Desktop Copy
+                            </div>
+                            <p><strong>Super headline:</strong> {op.desktopCopy?.superHeadline}</p>
+                            <p><strong>Headline:</strong> {op.desktopCopy?.headline}</p>
+                            <p><strong>Supporting copy:</strong> {op.desktopCopy?.supportingCopy}</p>
+                            <p><strong>Primary CTA:</strong> {op.desktopCopy?.primaryCta}</p>
+                            <p><strong>Secondary CTA:</strong> {op.desktopCopy?.secondaryCta}</p>
+                          </div>
+
+                          <div className="bg-white border border-slate-200 rounded-lg p-4 text-sm space-y-1.5">
+                            <div className="text-xs font-bold uppercase text-slate-500 mb-2">
+                              Recommended Mobile Copy
+                            </div>
+                            <p><strong>Headline:</strong> {op.mobileCopy?.headline}</p>
+                            <p><strong>Supporting copy:</strong> {op.mobileCopy?.supportingCopy}</p>
+                          </div>
+                        </div>
+
+                        <div className="text-sm">
+                          <div className="text-xs font-bold uppercase text-slate-500 mb-1.5">
+                            Visual Build Notes
+                          </div>
+                          <ul className="space-y-1 text-slate-700">
+                            {(op.visualBuildNotes || []).map((note, idx) => (
+                              <li key={idx}>{note}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {result.aiInsights.verificationNote && (
+                    <p className="text-xs text-slate-500 border-t border-slate-100 pt-4">
+                      <strong>Verification Note:</strong>{" "}
+                      {result.aiInsights.verificationNote}
+                    </p>
+                  )}
+                </div>
+              )}
 
             {/* Prioritized Leaks */}
             <div className="space-y-4">
