@@ -220,7 +220,7 @@ Match the depth to the product price (${price}, tier: ${priceTier}):
 7-SECTION STRUCTURE (for $30–$1,000 tier):
 1. Headline — One sentence. Must contain a specific number or concrete outcome. No "Immerse yourself," "Experience the full effects," "Elevate your," or any mood-only phrase. No guarantee in the headline.
 2. Imagine / moment — One or two sentences. Name 2 to 3 SPECIFIC sounds, feelings, or scenes. No abstract words ("calm," "peaceful," "premium") without a concrete noun attached. For pro/B2B products, skip this section entirely.
-3. Specs — Bullet list (- ). Every bullet must be a verifiable fact (number, material, dimension, count). No bullet may restate the headline. No "several," "multiple," "various." Use numbers.
+3. Specs — Bullet list (- ). Include EVERY spec fact from Step 1 and the user's answers in the bullet list. Do not omit facts provided. Every bullet must be a verifiable fact (number, material, dimension, count). No "several," "multiple," "various." Use numbers.
 4. Best for — One line. 2 to 3 specific scenarios (a moment or location, not a reworded benefit).
 5. Differentiator — One or two lines. "Unlike [obvious alternative], this [mechanical/material reason]." Must be a HOW, not a WHAT. No "designed specifically to enhance your experience."
 6. Customer quote — One quote + name mentioning a specific detail of THIS product. If not provided, write [QUOTE NEEDED].
