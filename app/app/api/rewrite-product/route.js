@@ -41,6 +41,11 @@ const rewriteSchema = {
     productTitle: { type: Type.STRING },
     productUrl: { type: Type.STRING },
     priceTierUsed: { type: Type.STRING },
+    specsToInclude: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
+    selfCheckPassed: { type: Type.BOOLEAN },
     buyerObjections: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
@@ -56,6 +61,8 @@ const rewriteSchema = {
     "productTitle",
     "productUrl",
     "priceTierUsed",
+    "specsToInclude",
+    "selfCheckPassed",
     "buyerObjections",
     "rewrittenDescription",
     "flags",
@@ -210,9 +217,8 @@ SCRAPED PRODUCT DATA:
     const generatePrompt = `
 You are a Shopify product description writer. Execute STEP 4 and STEP 5 using ONLY the verified scraped facts and the user's answers below. Do NOT guess or invent any fact.
 
-STEP 4: Write the description (rewrittenDescription)
-Match the depth to the product price (${price}, tier: ${priceTier}):
-- Under $30 (commodity): Headline + specs + 1 differentiator. Skip imagine line, best-for, mini-story, and quote.
+PRICE TIER RULES (${price}, tier: ${priceTier}):
+- Under $30 (commodity): Headline + specs bullet list + 1 differentiator + guarantee (if found). Skip imagine line, best-for, mini-story, and quote.
 - $30–$150: Full 7-section structure below.
 - $150–$1,000: Full 7-section structure + material story + scarcity (if applicable).
 - $1,000+: Spec table + standards/compliance + efficiency differentiator + technical quote. No imagine lines, no sensory words, no "best for weekend golf."
@@ -220,7 +226,7 @@ Match the depth to the product price (${price}, tier: ${priceTier}):
 7-SECTION STRUCTURE (for $30–$1,000 tier):
 1. Headline — One sentence. Must contain a specific number or concrete outcome. No "Immerse yourself," "Experience the full effects," "Elevate your," or any mood-only phrase. No guarantee in the headline.
 2. Imagine / moment — One or two sentences. Name 2 to 3 SPECIFIC sounds, feelings, or scenes. No abstract words ("calm," "peaceful," "premium") without a concrete noun attached. For pro/B2B products, skip this section entirely.
-3. Specs — Bullet list (- ). Include EVERY spec fact from Step 1 and the user's answers in the bullet list. Do not omit facts provided. Every bullet must be a verifiable fact (number, material, dimension, count). No "several," "multiple," "various." Use numbers.
+3. Specs — Bullet list (- ). Include EVERY spec fact from the scraped data and user's answers. Every bullet must be a verifiable fact (number, material, dimension, count). No "several," "multiple," "various." Use numbers.
 4. Best for — One line. 2 to 3 specific scenarios (a moment or location, not a reworded benefit).
 5. Differentiator — One or two lines. "Unlike [obvious alternative], this [mechanical/material reason]." Must be a HOW, not a WHAT. No "designed specifically to enhance your experience."
 6. Customer quote — One quote + name mentioning a specific detail of THIS product. If not provided, write [QUOTE NEEDED].
@@ -232,12 +238,17 @@ HARD RULES:
 - No "TBD" in the final output. If a required fact is still missing, flag it as [CONFIRM: fact needed].
 - Write in the customer's language, not the brand's language.
 
-STEP 5: FLAG (populate the "flags" array)
-List:
-- Any [CONFIRM:] or [QUOTE NEEDED] tags that need input before publishing
-- Any claims from the original page that couldn't be verified from provided facts
-- Any line that might be technically inaccurate
+MANDATORY SELF-CHECK BEFORE OUTPUTTING rewrittenDescription:
+1. First list EVERY spec fact from the scraped data and the user's answers into specsToInclude.
+2. Did I include EVERY one of those specs in the bullet list of rewrittenDescription? If not, add it.
+3. Did I include any banned content (price, alt text, internal notes, "TBD", **, em dashes)? If yes, delete it.
+4. Does any bullet restate the headline word-for-word or say something obviously true (like "1 pair included" unless it's a pack count)? If yes, replace it with a real spec.
+5. Are any units redundant (for example, "32 dB NRR" -> write "32 dB noise reduction" or "NRR 32", never "dB NRR" together)? Fix them.
+6. Did I drop any fact the user provided? If yes, add it back.
+7. Set selfCheckPassed to true ONLY after all 6 checks pass, then output rewrittenDescription.
 
+STEP 5: FLAG (populate the "flags" array)
+List any [CONFIRM:] or [QUOTE NEEDED] tags, unverified claims from the original page, or technically inaccurate lines.
 Also set priceTierUsed to "${priceTier}" and buyerObjections (top 3 remaining buyer hesitations).
 
 SCRAPED PRODUCT DATA:
