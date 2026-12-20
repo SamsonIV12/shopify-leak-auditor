@@ -1,8 +1,9 @@
 import { GoogleGenAI, Type } from "@google/genai";
 
 const FALLBACK_MODELS = [
-  "gemini-3.5-flash-lite",
+  "gemini-4-hydrogen",
   "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
 ];
 
 const croAuditSchema = {
@@ -183,7 +184,7 @@ Also include:
           },
         }),
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("AI timeout")), 7000)
+          setTimeout(() => reject(new Error("AI timeout")), 20000)
         ),
       ]);
 

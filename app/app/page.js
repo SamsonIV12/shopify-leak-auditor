@@ -38,6 +38,7 @@ export default function Home() {
     setError("");
     setResult(null);
     setPendingQuestions(null);
+    setRewriteError("");
 
     try {
       const res = await fetch("/api/audit", {
@@ -148,6 +149,11 @@ export default function Home() {
     setCustomProductUrl(cleanUrl);
     setRewritingProduct(true);
     setRewriteError("");
+    setPendingQuestions(null);
+
+    document
+      .getElementById("product-rewrite-card")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
 
     try {
       const res = await fetch("/api/rewrite-product", {
@@ -172,10 +178,6 @@ export default function Home() {
       }
       setUserAnswers(initialAnswers);
       setPendingQuestions(data);
-
-      document
-        .getElementById("product-rewrite-card")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
       setRewriteError(err.message || "Could not inspect product.");
     } finally {
@@ -564,160 +566,161 @@ export default function Home() {
               )}
             </div>
 
-            {/* Live AI Product Rewrite (2-Step Interactive Flow) */}
-            {(result.aiInsights?.available || pendingQuestions) && (
-              <div
-                id="product-rewrite-card"
-                className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                  <div>
-                    <span className="text-xs font-semibold uppercase tracking-wider text-emerald-600">
-                      Live AI Fix Sample
-                    </span>
-                    <h3 className="text-xl font-bold text-slate-900">
-                      Product Rewrite:{" "}
-                      {pendingQuestions?.productTitle ||
-                        result.aiInsights?.productRewrite?.productTitle}
-                    </h3>
-                  </div>
-                  {(pendingQuestions?.productUrl ||
-                    result.aiInsights?.productRewrite?.productUrl) && (
-                    <a
-                      href={
-                        pendingQuestions?.productUrl ||
-                        result.aiInsights?.productRewrite?.productUrl
-                      }
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs font-semibold text-emerald-700 hover:underline shrink-0"
-                    >
-                      View Live Product &rarr;
-                    </a>
-                  )}
+            {/* Live AI Product Rewrite (Always visible after scan) */}
+            <div
+              id="product-rewrite-card"
+              className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <div>
+                  <span className="text-xs font-semibold uppercase tracking-wider text-emerald-600">
+                    Interactive Product Rewriter
+                  </span>
+                  <h3 className="text-xl font-bold text-slate-900">
+                    Product Rewrite:{" "}
+                    {pendingQuestions?.productTitle ||
+                      result.aiInsights?.productRewrite?.productTitle ||
+                      "Select or Paste Any Product"}
+                  </h3>
                 </div>
-
-                {/* Custom Product URL Rewriter */}
-                <div className="flex flex-col sm:flex-row gap-2 mb-5 pb-5 border-b border-slate-100">
-                  <input
-                    type="text"
-                    value={customProductUrl}
-                    onChange={(e) => setCustomProductUrl(e.target.value)}
-                    placeholder="Paste any product URL from this store to rewrite..."
-                    className="flex-1 px-3.5 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                  />
-                  <button
-                    type="button"
-                    disabled={rewritingProduct}
-                    onClick={() => inspectProductForQuestions()}
-                    className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-300 text-slate-950 text-sm font-semibold cursor-pointer shrink-0"
+                {(pendingQuestions?.productUrl ||
+                  result.aiInsights?.productRewrite?.productUrl) && (
+                  <a
+                    href={
+                      pendingQuestions?.productUrl ||
+                      result.aiInsights?.productRewrite?.productUrl
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs font-semibold text-emerald-700 hover:underline shrink-0"
                   >
-                    {rewritingProduct ? "Working..." : "Inspect & Rewrite"}
-                  </button>
-                </div>
-                {rewriteError && (
-                  <p className="text-xs text-rose-600 mb-3">{rewriteError}</p>
-                )}
-
-                {/* Step 1: Questions Form before generating final copy */}
-                {pendingQuestions && (
-                  <form
-                    onSubmit={generateFinalProductCopy}
-                    className="mb-6 bg-emerald-50/60 border border-emerald-200 rounded-xl p-5 space-y-4"
-                  >
-                    <div>
-                      <div className="text-xs font-bold uppercase text-emerald-800">
-                        Step 1 of 2: Fill In Any Missing Details
-                      </div>
-                      <p className="text-sm text-slate-700 mt-1">
-                        {pendingQuestions.foundSummary}
-                      </p>
-                    </div>
-
-                    <div className="space-y-3">
-                      {(pendingQuestions.questions || []).map((q) => (
-                        <div key={q.key}>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            {q.label}
-                          </label>
-                          <input
-                            type="text"
-                            value={userAnswers[q.key] ?? ""}
-                            onChange={(e) =>
-                              setUserAnswers((prev) => ({
-                                ...prev,
-                                [q.key]: e.target.value,
-                              }))
-                            }
-                            placeholder={q.placeholder}
-                            className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                          />
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="flex gap-2 pt-2">
-                      <button
-                        type="submit"
-                        disabled={rewritingProduct}
-                        className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-300 text-slate-950 text-sm font-semibold cursor-pointer"
-                      >
-                        {rewritingProduct ? "Writing Final Copy..." : "Generate Complete Copy"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPendingQuestions(null)}
-                        className="px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 text-sm font-medium cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {result.aiInsights?.productRewrite?.buyerObjections?.length > 0 && (
-                  <div className="mb-5 bg-slate-50 border border-slate-200 rounded-xl p-4">
-                    <div className="text-xs font-bold uppercase text-slate-500 mb-2">
-                      Why Paid-Ad Visitors Hesitate on This Page:
-                    </div>
-                    <ul className="space-y-1.5 text-sm text-slate-700 list-disc pl-5">
-                      {result.aiInsights.productRewrite.buyerObjections.map(
-                        (obj, i) => (
-                          <li key={i}>{obj}</li>
-                        )
-                      )}
-                    </ul>
-                  </div>
-                )}
-
-                {result.aiInsights?.productRewrite?.rewrittenDescription && (
-                  <div className="relative bg-slate-900 text-slate-100 rounded-xl p-5 text-sm whitespace-pre-line leading-relaxed">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        copyRewrite(
-                          result.aiInsights.productRewrite.rewrittenDescription
-                        )
-                      }
-                      className="absolute top-3 right-3 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-emerald-300 cursor-pointer"
-                    >
-                      {copied ? "Copied!" : "Copy Description"}
-                    </button>
-                    <div className="pr-28">
-                      {result.aiInsights.productRewrite.rewrittenDescription}
-                    </div>
-                    {result.aiInsights.productRewrite.suggestedAltText && (
-                      <div className="mt-4 pt-3 border-t border-slate-700 text-xs text-slate-300">
-                        <strong className="text-emerald-400">
-                          Suggested Image Alt Text:
-                        </strong>{" "}
-                        {result.aiInsights.productRewrite.suggestedAltText}
-                      </div>
-                    )}
-                  </div>
+                    View Live Product &rarr;
+                  </a>
                 )}
               </div>
-            )}
+
+              {/* Custom Product URL Rewriter */}
+              <div className="flex flex-col sm:flex-row gap-2 mb-5 pb-5 border-b border-slate-100">
+                <input
+                  type="text"
+                  value={customProductUrl}
+                  onChange={(e) => setCustomProductUrl(e.target.value)}
+                  placeholder="Paste any product URL from this store to rewrite..."
+                  className="flex-1 px-3.5 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                />
+                <button
+                  type="button"
+                  disabled={rewritingProduct}
+                  onClick={() => inspectProductForQuestions()}
+                  className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-300 text-slate-950 text-sm font-semibold cursor-pointer shrink-0"
+                >
+                  {rewritingProduct ? "Working..." : "Inspect & Rewrite"}
+                </button>
+              </div>
+              {rewriteError && (
+                <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-3 text-xs mb-4">
+                  <strong>Rewrite Error:</strong> {rewriteError}
+                </div>
+              )}
+
+              {/* Step 1: Questions Form before generating final copy */}
+              {pendingQuestions && (
+                <form
+                  onSubmit={generateFinalProductCopy}
+                  className="mb-6 bg-emerald-50/60 border border-emerald-200 rounded-xl p-5 space-y-4"
+                >
+                  <div>
+                    <div className="text-xs font-bold uppercase text-emerald-800">
+                      Step 1 of 2: Fill In Any Missing Details
+                    </div>
+                    <p className="text-sm text-slate-700 mt-1">
+                      {pendingQuestions.foundSummary}
+                    </p>
+                  </div>
+
+                  <div className="space-y-3">
+                    {(pendingQuestions.questions || []).map((q) => (
+                      <div key={q.key}>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          {q.label}
+                        </label>
+                        <input
+                          type="text"
+                          value={userAnswers[q.key] ?? ""}
+                          onChange={(e) =>
+                            setUserAnswers((prev) => ({
+                              ...prev,
+                              [q.key]: e.target.value,
+                            }))
+                          }
+                          placeholder={q.placeholder}
+                          className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex gap-2 pt-2">
+                    <button
+                      type="submit"
+                      disabled={rewritingProduct}
+                      className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-300 text-slate-950 text-sm font-semibold cursor-pointer"
+                    >
+                      {rewritingProduct ? "Writing Final Copy..." : "Generate Complete Copy"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingQuestions(null)}
+                      className="px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 text-sm font-medium cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {result.aiInsights?.productRewrite?.buyerObjections?.length > 0 && (
+                <div className="mb-5 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                  <div className="text-xs font-bold uppercase text-slate-500 mb-2">
+                    Why Paid-Ad Visitors Hesitate on This Page:
+                  </div>
+                  <ul className="space-y-1.5 text-sm text-slate-700 list-disc pl-5">
+                    {result.aiInsights.productRewrite.buyerObjections.map(
+                      (obj, i) => (
+                        <li key={i}>{obj}</li>
+                      )
+                    )}
+                  </ul>
+                </div>
+              )}
+
+              {result.aiInsights?.productRewrite?.rewrittenDescription && (
+                <div className="relative bg-slate-900 text-slate-100 rounded-xl p-5 text-sm whitespace-pre-line leading-relaxed">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyRewrite(
+                        result.aiInsights.productRewrite.rewrittenDescription
+                      )
+                    }
+                    className="absolute top-3 right-3 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-emerald-300 cursor-pointer"
+                  >
+                    {copied ? "Copied!" : "Copy Description"}
+                  </button>
+                  <div className="pr-28">
+                    {result.aiInsights.productRewrite.rewrittenDescription}
+                  </div>
+                  {result.aiInsights.productRewrite.suggestedAltText && (
+                    <div className="mt-4 pt-3 border-t border-slate-700 text-xs text-slate-300">
+                      <strong className="text-emerald-400">
+                        Suggested Image Alt Text:
+                      </strong>{" "}
+                      {result.aiInsights.productRewrite.suggestedAltText}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* Flagged Products Table + CSV Export */}
             {result.flaggedProducts?.length > 0 && (
