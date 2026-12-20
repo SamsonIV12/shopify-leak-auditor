@@ -135,8 +135,7 @@ Do NOT write a description. Do NOT suggest a rewrite. Just audit. NEVER use em d
    - Customer quote (mentions a specific detail of THIS product?)
    - Guarantee (exact days, clean formatting?)
 
-2. factsFound: List every verifiable fact that IS on the page (specs, claims, materials, dimensions, price, guarantee).
-
+2. factsFound: 2. factsFound: List ONLY facts relevant to the product description (specs, materials, dimensions, claims, reviews, guarantee). Do NOT list shipping times, stock status, or processing times.
 3. missingFactsNeeded: List every fact that is MISSING and needs to be collected from the client.
 
 4. flaggedClaims: Flag any claim on the page that is unprovable, redundant, or technically inaccurate.
