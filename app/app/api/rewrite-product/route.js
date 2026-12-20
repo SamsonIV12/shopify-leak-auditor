@@ -124,6 +124,7 @@ export async function POST(req) {
     const auditPrompt = `
 I am auditing a Shopify product page. Read the copy and data below and output a strict, factual audit.
 Do NOT write a description. Do NOT suggest a rewrite. Just audit. NEVER use em dashes.
+You are reading the raw source of the page, not the rendered view. Do NOT flag JavaScript, CSS, HTML structure, or source-level formatting as issues. Only flag what a VISITOR would actually see and read on the page.
 
 1. factsFound: List ONLY facts relevant to the product description (specs, materials, dimensions, claims, reviews, guarantee). Do NOT list shipping times, stock status, or processing times.
 
