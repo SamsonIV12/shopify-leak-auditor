@@ -16,18 +16,24 @@ function severityBadge(severity) {
   return "bg-sky-100 text-sky-800 border-sky-200";
 }
 
+function auditStatusBadge(status) {
+  const s = (status || "").toUpperCase();
+  if (s === "MISSING") return "bg-rose-100 text-rose-800 border-rose-200";
+  if (s === "WEAK") return "bg-amber-100 text-amber-800 border-amber-200";
+  return "bg-emerald-100 text-emerald-800 border-emerald-200";
+}
+
 export default function Home() {
   const [url, setUrl] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
-  const [copied, setCopied] = useState(false);
   const [copiedReport, setCopiedReport] = useState(false);
+  const [copiedProductAudit, setCopiedProductAudit] = useState(false);
   const [customProductUrl, setCustomProductUrl] = useState("");
-  const [rewritingProduct, setRewritingProduct] = useState(false);
-  const [rewriteError, setRewriteError] = useState("");
-  const [pendingQuestions, setPendingQuestions] = useState(null);
-  const [userAnswers, setUserAnswers] = useState({});
+  const [auditingProduct, setAuditingProduct] = useState(false);
+  const [productAuditError, setProductAuditError] = useState("");
+  const [productAudit, setProductAudit] = useState(null);
 
   async function runAudit(targetUrl) {
     const storeToScan = (targetUrl ?? url).trim();
@@ -37,8 +43,8 @@ export default function Home() {
     setLoading(true);
     setError("");
     setResult(null);
-    setPendingQuestions(null);
-    setRewriteError("");
+    setProductAudit(null);
+    setProductAuditError("");
 
     try {
       const res = await fetch("/api/audit", {
@@ -94,12 +100,6 @@ export default function Home() {
     link.click();
   }
 
-  function copyRewrite(text) {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }
-
   function copyCroReport() {
     if (!result?.aiInsights?.croOpportunities?.length) return;
     const clean = (str) => String(str || "").replace(/[—–]/g, ", ");
@@ -142,90 +142,71 @@ export default function Home() {
     setTimeout(() => setCopiedReport(false), 2000);
   }
 
-  async function inspectProductForQuestions(targetProductUrl) {
+  function copySingleProductAudit() {
+    if (!productAudit) return;
+    const sections = (productAudit.sectionAudit || [])
+      .map((s) => `- ${s.section}: [${s.status}] ${s.reason}`)
+      .join("\n");
+    const found = (productAudit.factsFound || []).map((f) => `- ${f}`).join("\n");
+    const missing = (productAudit.missingFactsNeeded || []).map((m) => `- ${m}`).join("\n");
+    const flagged = (productAudit.flaggedClaims || []).map((c) => `- ${c}`).join("\n");
+
+    const text = [
+      `PRODUCT PAGE AUDIT: ${productAudit.productTitle} (${productAudit.price})`,
+      productAudit.productUrl,
+      "",
+      "1. 7-SECTION CHECK:",
+      sections,
+      "",
+      "2. FACTS FOUND ON PAGE:",
+      found || "- None",
+      "",
+      "3. MISSING FACTS NEEDED FROM CLIENT:",
+      missing || "- None",
+      "",
+      "4. FLAGGED CLAIMS (UNPROVABLE / REDUNDANT / INACCURATE):",
+      flagged || "- None",
+    ].join("\n");
+
+    navigator.clipboard.writeText(text);
+    setCopiedProductAudit(true);
+    setTimeout(() => setCopiedProductAudit(false), 2000);
+  }
+
+  async function runSingleProductAudit(targetProductUrl) {
     const cleanUrl = (targetProductUrl || customProductUrl).trim();
     if (!cleanUrl) return;
 
     setCustomProductUrl(cleanUrl);
-    setRewritingProduct(true);
-    setRewriteError("");
-    setPendingQuestions(null);
+    setAuditingProduct(true);
+    setProductAuditError("");
+    setProductAudit(null);
 
     document
-      .getElementById("product-rewrite-card")
+      .getElementById("product-audit-card")
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
 
     try {
       const res = await fetch("/api/rewrite-product", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productUrl: cleanUrl, action: "inspect" }),
+        body: JSON.stringify({ productUrl: cleanUrl }),
       });
       const raw = await res.text();
       let data;
       try {
         data = JSON.parse(raw);
       } catch {
-        throw new Error("Timed out inspecting this product. Please try again.");
+        throw new Error("Timed out auditing this product. Please try again.");
       }
       if (!res.ok) {
-        throw new Error(data.error || "Failed to inspect product.");
+        throw new Error(data.error || "Failed to audit product.");
       }
-
-      const initialAnswers = {};
-      for (const q of data.questions || []) {
-        initialAnswers[q.key] = q.defaultValue || "";
-      }
-      setUserAnswers(initialAnswers);
-      setPendingQuestions(data);
+      setProductAudit(data.productAudit);
     } catch (err) {
-      setRewriteError(err.message || "Could not inspect product.");
+      setProductAuditError(err.message || "Could not audit product.");
     } finally {
-      setRewritingProduct(false);
-    }
-  }
-
-  async function generateFinalProductCopy(e) {
-    e.preventDefault();
-    if (!pendingQuestions?.productUrl) return;
-
-    setRewritingProduct(true);
-    setRewriteError("");
-
-    try {
-      const res = await fetch("/api/rewrite-product", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          productUrl: pendingQuestions.productUrl,
-          action: "generate",
-          userAnswers,
-        }),
-      });
-      const raw = await res.text();
-      let data;
-      try {
-        data = JSON.parse(raw);
-      } catch {
-        throw new Error("Timed out generating copy. Please try again.");
-      }
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to generate copy.");
-      }
-
-      setResult((prev) => ({
-        ...prev,
-        aiInsights: {
-          ...(prev?.aiInsights || {}),
-          available: true,
-          productRewrite: data.productRewrite,
-        },
-      }));
-      setPendingQuestions(null);
-    } catch (err) {
-      setRewriteError(err.message || "Could not generate copy.");
-    } finally {
-      setRewritingProduct(false);
+      setAuditingProduct(false);
     }
   }
 
@@ -243,8 +224,8 @@ export default function Home() {
           </h1>
           <p className="text-slate-300 text-base sm:text-lg max-w-2xl mb-8">
             Paste any Shopify store URL. In seconds, we scan up to 250 products,
-            shipping &amp; return policies, support tools, and schema—then rewrite
-            your weakest product to eliminate buyer hesitation.
+            shipping &amp; return policies, support tools, and schema—and let you
+            audit any product page line by line.
           </p>
 
           <form
@@ -566,186 +547,128 @@ export default function Home() {
               )}
             </div>
 
-            {/* Interactive 5-Step Product Rewriter */}
+            {/* 4-Part Single Product Page Auditor */}
             <div
-              id="product-rewrite-card"
-              className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm"
+              id="product-audit-card"
+              className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-5"
             >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <span className="text-xs font-semibold uppercase tracking-wider text-emerald-600">
-                    5-Step Product Copywriter
-                    {result.aiInsights?.productRewrite?.priceTierUsed
-                      ? ` • Tier: ${result.aiInsights.productRewrite.priceTierUsed}`
-                      : ""}
+                    Deep Product Page Auditor
                   </span>
                   <h3 className="text-xl font-bold text-slate-900">
-                    Product Rewrite:{" "}
-                    {pendingQuestions?.productTitle ||
-                      result.aiInsights?.productRewrite?.productTitle ||
-                      "Select or Paste Any Product"}
+                    {productAudit
+                      ? `Audit: ${productAudit.productTitle} (${productAudit.price})`
+                      : "Audit Any Product Page (7-Section Check)"}
                   </h3>
                 </div>
-                {(pendingQuestions?.productUrl ||
-                  result.aiInsights?.productRewrite?.productUrl) && (
-                  <a
-                    href={
-                      pendingQuestions?.productUrl ||
-                      result.aiInsights?.productRewrite?.productUrl
-                    }
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs font-semibold text-emerald-700 hover:underline shrink-0"
+                {productAudit && (
+                  <button
+                    type="button"
+                    onClick={copySingleProductAudit}
+                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer shrink-0"
                   >
-                    View Live Product &rarr;
-                  </a>
+                    {copiedProductAudit ? "Copied Audit!" : "Copy Product Audit"}
+                  </button>
                 )}
               </div>
 
-              {/* Custom Product URL Input */}
-              <div className="flex flex-col sm:flex-row gap-2 mb-5 pb-5 border-b border-slate-100">
+              <div className="flex flex-col sm:flex-row gap-2 pb-4 border-b border-slate-100">
                 <input
                   type="text"
                   value={customProductUrl}
                   onChange={(e) => setCustomProductUrl(e.target.value)}
-                  placeholder="Paste any product URL from this store to inspect & rewrite..."
+                  placeholder="Paste any product URL from this store to audit..."
                   className="flex-1 px-3.5 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-400"
                 />
                 <button
                   type="button"
-                  disabled={rewritingProduct}
-                  onClick={() => inspectProductForQuestions()}
+                  disabled={auditingProduct}
+                  onClick={() => runSingleProductAudit()}
                   className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-300 text-slate-950 text-sm font-semibold cursor-pointer shrink-0"
                 >
-                  {rewritingProduct ? "Working..." : "Inspect & Rewrite"}
+                  {auditingProduct ? "Auditing..." : "Audit Product"}
                 </button>
               </div>
-              {rewriteError && (
-                <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-3 text-xs mb-4">
-                  <strong>Rewrite Error:</strong> {rewriteError}
+
+              {productAuditError && (
+                <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-3 text-xs">
+                  <strong>Audit Error:</strong> {productAuditError}
                 </div>
               )}
 
-              {/* Steps 1-3: Available Facts + Missing Questions Form */}
-              {pendingQuestions && (
-                <form
-                  onSubmit={generateFinalProductCopy}
-                  className="mb-6 bg-emerald-50/60 border border-emerald-200 rounded-xl p-5 space-y-5"
-                >
+              {productAudit && (
+                <div className="space-y-6">
+                  {/* 1. 7-Section Check */}
                   <div>
-                    <div className="text-xs font-bold uppercase text-emerald-800 mb-2">
-                      Step 1: Available Facts Found ({pendingQuestions.price})
+                    <h4 className="text-xs font-bold uppercase text-slate-500 mb-3">
+                      1. 7-Section Check (Missing or Weak)
+                    </h4>
+                    <div className="grid gap-2.5">
+                      {(productAudit.sectionAudit || []).map((s, idx) => (
+                        <div
+                          key={idx}
+                          className="flex flex-col sm:flex-row sm:items-center gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200 text-sm"
+                        >
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className={`text-[11px] font-bold uppercase px-2 py-0.5 rounded border ${auditStatusBadge(
+                                s.status
+                              )}`}
+                            >
+                              {s.status}
+                            </span>
+                            <strong className="text-slate-900">{s.section}:</strong>
+                          </div>
+                          <span className="text-slate-600">{s.reason}</span>
+                        </div>
+                      ))}
                     </div>
-                    {pendingQuestions.availableFacts?.length > 0 ? (
-                      <ul className="text-xs text-slate-700 list-disc pl-5 space-y-1">
-                        {pendingQuestions.availableFacts.map((fact, idx) => (
-                          <li key={idx}>{fact}</li>
+                  </div>
+
+                  {/* 2 & 3: Facts Found vs Missing */}
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div className="bg-emerald-50/50 border border-emerald-200 rounded-xl p-4">
+                      <h4 className="text-xs font-bold uppercase text-emerald-900 mb-2">
+                        2. Facts Found on Page
+                      </h4>
+                      <ul className="space-y-1 text-xs text-slate-700 list-disc pl-4">
+                        {(productAudit.factsFound || []).map((f, idx) => (
+                          <li key={idx}>{f}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="bg-rose-50/50 border border-rose-200 rounded-xl p-4">
+                      <h4 className="text-xs font-bold uppercase text-rose-900 mb-2">
+                        3. Missing Facts Needed From Client
+                      </h4>
+                      <ul className="space-y-1 text-xs text-slate-700 list-disc pl-4">
+                        {(productAudit.missingFactsNeeded || []).map((m, idx) => (
+                          <li key={idx}>{m}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  {/* 4. Flagged Claims */}
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+                    <h4 className="text-xs font-bold uppercase text-amber-900 mb-2">
+                      4. Flagged Claims (Unprovable, Redundant, or Inaccurate)
+                    </h4>
+                    {productAudit.flaggedClaims?.length > 0 ? (
+                      <ul className="space-y-1 text-xs text-amber-900 list-disc pl-4">
+                        {productAudit.flaggedClaims.map((c, idx) => (
+                          <li key={idx}>{c}</li>
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-xs text-slate-600">
-                        No detailed specs found in the initial HTML.
+                      <p className="text-xs text-amber-900">
+                        No unprovable or inaccurate claims detected.
                       </p>
                     )}
                   </div>
-
-                  <div className="border-t border-emerald-200/70 pt-4 space-y-3">
-                    <div className="text-xs font-bold uppercase text-emerald-800">
-                      Steps 2 &amp; 3: Missing — Need From You
-                    </div>
-                    {(pendingQuestions.questions || []).map((q, idx) => (
-                      <div key={q.key}>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          {idx + 1}. {q.label}
-                        </label>
-                        <input
-                          type="text"
-                          value={userAnswers[q.key] ?? ""}
-                          onChange={(e) =>
-                            setUserAnswers((prev) => ({
-                              ...prev,
-                              [q.key]: e.target.value,
-                            }))
-                          }
-                          placeholder={q.placeholder}
-                          className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                        />
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="flex gap-2 pt-2">
-                    <button
-                      type="submit"
-                      disabled={rewritingProduct}
-                      className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-300 text-slate-950 text-sm font-semibold cursor-pointer"
-                    >
-                      {rewritingProduct ? "Writing Final Copy..." : "Step 4: Generate Final Copy"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPendingQuestions(null)}
-                      className="px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 text-sm font-medium cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {result.aiInsights?.productRewrite?.buyerObjections?.length > 0 && (
-                <div className="mb-5 bg-slate-50 border border-slate-200 rounded-xl p-4">
-                  <div className="text-xs font-bold uppercase text-slate-500 mb-2">
-                    Why Paid-Ad Visitors Hesitate on This Page:
-                  </div>
-                  <ul className="space-y-1.5 text-sm text-slate-700 list-disc pl-5">
-                    {result.aiInsights.productRewrite.buyerObjections.map(
-                      (obj, i) => (
-                        <li key={i}>{obj}</li>
-                      )
-                    )}
-                  </ul>
-                </div>
-              )}
-
-              {result.aiInsights?.productRewrite?.rewrittenDescription && (
-                <div className="relative bg-slate-900 text-slate-100 rounded-xl p-5 text-sm whitespace-pre-line leading-relaxed">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      copyRewrite(
-                        result.aiInsights.productRewrite.rewrittenDescription
-                      )
-                    }
-                    className="absolute top-3 right-3 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-emerald-300 cursor-pointer"
-                  >
-                    {copied ? "Copied!" : "Copy Description"}
-                  </button>
-                  <div className="pr-28">
-                    {result.aiInsights.productRewrite.rewrittenDescription}
-                  </div>
-                  {result.aiInsights.productRewrite.suggestedAltText && (
-                    <div className="mt-4 pt-3 border-t border-slate-700 text-xs text-slate-300">
-                      <strong className="text-emerald-400">
-                        Suggested Image Alt Text:
-                      </strong>{" "}
-                      {result.aiInsights.productRewrite.suggestedAltText}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Step 5: FLAG section */}
-              {result.aiInsights?.productRewrite?.flags?.length > 0 && (
-                <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl p-4">
-                  <div className="text-xs font-bold uppercase text-amber-900 mb-2">
-                    Step 5 — FLAG (Verify Before Publishing)
-                  </div>
-                  <ul className="space-y-1 text-xs text-amber-900 list-disc pl-5">
-                    {result.aiInsights.productRewrite.flags.map((f, idx) => (
-                      <li key={idx}>{f}</li>
-                    ))}
-                  </ul>
                 </div>
               )}
             </div>
@@ -759,7 +682,7 @@ export default function Home() {
                       Products Needing Fixes ({result.flaggedProducts.length})
                     </h3>
                     <p className="text-sm text-slate-500">
-                      Showing top 15 worst products. Click Rewrite on any product or download the full CSV.
+                      Showing top 15 worst products. Click Audit on any product or download the full CSV.
                     </p>
                   </div>
                   <button
@@ -805,11 +728,11 @@ export default function Home() {
                           <td className="py-3 pl-4 text-right">
                             <button
                               type="button"
-                              disabled={rewritingProduct}
-                              onClick={() => inspectProductForQuestions(p.url)}
+                              disabled={auditingProduct}
+                              onClick={() => runSingleProductAudit(p.url)}
                               className="px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 font-semibold text-xs cursor-pointer"
                             >
-                              {rewritingProduct ? "..." : "Rewrite"}
+                              {auditingProduct ? "..." : "Audit"}
                             </button>
                           </td>
                         </tr>
