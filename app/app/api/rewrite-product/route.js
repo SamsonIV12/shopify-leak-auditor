@@ -15,18 +15,6 @@ const productAuditSchema = {
     productTitle: { type: Type.STRING },
     productUrl: { type: Type.STRING },
     price: { type: Type.STRING },
-    sectionAudit: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          section: { type: Type.STRING },
-          status: { type: Type.STRING },
-          reason: { type: Type.STRING },
-        },
-        required: ["section", "status", "reason"],
-      },
-    },
     factsFound: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
@@ -39,15 +27,27 @@ const productAuditSchema = {
       type: Type.ARRAY,
       items: { type: Type.STRING },
     },
+    sectionAudit: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          section: { type: Type.STRING },
+          status: { type: Type.STRING },
+          reason: { type: Type.STRING },
+        },
+        required: ["section", "status", "reason"],
+      },
+    },
   },
   required: [
     "productTitle",
     "productUrl",
     "price",
-    "sectionAudit",
     "factsFound",
     "missingFactsNeeded",
     "flaggedClaims",
+    "sectionAudit",
   ],
 };
 
@@ -126,7 +126,14 @@ export async function POST(req) {
 I am auditing a Shopify product page. Read the copy and data below and output a strict, factual audit.
 Do NOT write a description. Do NOT suggest a rewrite. Just audit. NEVER use em dashes.
 
-1. sectionAudit: Evaluate ALL 7 sections below. For each, set status to "MISSING", "WEAK", or "STRONG", and explain why in 1 direct sentence:
+1. factsFound: List ONLY facts relevant to the product description (specs, materials, dimensions, claims, reviews, guarantee). Do NOT list shipping times, stock status, or processing times.
+
+2. missingFactsNeeded: List every fact that is MISSING and needs to be collected from the client.
+
+3. flaggedClaims: Flag any claim on the page that is unprovable, redundant, or technically inaccurate.
+CRITICAL RULE FOR flaggedClaims: If the page contains ANY medical or therapeutic claim (e.g. "eliminates pain", "cures", "treats", "heals", "reduces inflammation", "prevents disease"), flag it FIRST as "LIABILITY RISK: [exact quote and why it is a medical/therapeutic claim risk]". This takes priority over all other flags. Never omit a medical claim flag, even if other flags are present.
+
+4. sectionAudit: Evaluate ALL 7 sections below. For each, set status to "MISSING", "WEAK", or "STRONG", and explain why in 1 direct sentence:
    - Headline (has a number or concrete outcome?)
    - Imagine/moment (names specific scenes, not abstract feelings?)
    - Specs (real facts, not restating the headline?)
@@ -134,11 +141,7 @@ Do NOT write a description. Do NOT suggest a rewrite. Just audit. NEVER use em d
    - Differentiator (mechanical HOW, not "designed to enhance"?)
    - Customer quote (mentions a specific detail of THIS product?)
    - Guarantee (exact days, clean formatting?)
-
-2. factsFound: 2. factsFound: List ONLY facts relevant to the product description (specs, materials, dimensions, claims, reviews, guarantee). Do NOT list shipping times, stock status, or processing times.
-3. missingFactsNeeded: List every fact that is MISSING and needs to be collected from the client.
-
-4. flaggedClaims: Flag any claim on the page that is unprovable, redundant, or technically inaccurate.
+CONSISTENCY RULE FOR sectionAudit: Do NOT mark a section as STRONG if the same fact or claim is flagged in flaggedClaims. If a headline number or claim is flagged as unprovable or a liability risk, the Headline MUST be marked WEAK, not STRONG.
 
 PRODUCT DATA:
 - Title: ${title}
