@@ -15,6 +15,8 @@ const productAuditSchema = {
     productTitle: { type: Type.STRING },
     productUrl: { type: Type.STRING },
     price: { type: Type.STRING },
+    isBlankPage: { type: Type.BOOLEAN },
+    blankPageMessage: { type: Type.STRING },
     factsFound: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
@@ -39,23 +41,24 @@ const productAuditSchema = {
         required: ["section", "status", "reason"],
       },
     },
+    selfCheckPassed: { type: Type.BOOLEAN },
   },
   required: [
     "productTitle",
     "productUrl",
     "price",
+    "isBlankPage",
+    "blankPageMessage",
     "factsFound",
     "missingFactsNeeded",
     "flaggedClaims",
     "sectionAudit",
+    "selfCheckPassed",
   ],
 };
 
 async function runGemini(ai, prompt) {
-  const models = [
-    "gemini-helium",
-    "gemini-4-hydrogen"
-  ];
+  const models = ["gemini-helium", "gemini-4-hydrogen"];
   for (const modelName of models) {
     try {
       const response = await Promise.race([
@@ -68,7 +71,7 @@ async function runGemini(ai, prompt) {
           },
         }),
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("AI timeout")), 20000)
+          setTimeout(() => reject(new Error("AI timeout")), 25000)
         ),
       ]);
       return JSON.parse(response.text);
@@ -107,9 +110,11 @@ export async function POST(req) {
     $("script, style, noscript").remove();
 
     const title = productData?.title || $("h1").first().text().trim() || "Selected Product";
-    const price = productData?.variants?.[0]?.price
-      ? `$${productData.variants[0].price}`
-      : "Not listed";
+    const rawPrice = productData?.variants?.[0]?.price || "";
+    const numericPrice = parseFloat(rawPrice) || 0;
+    const price = rawPrice ? `$${rawPrice}` : "Not listed";
+    const maxMissing = numericPrice > 0 && numericPrice < 30 ? 3 : 5;
+
     const bodyText = productData?.body_html
       ? cheerio.load(productData.body_html).text().replace(/\s+/g, " ").trim()
       : "";
@@ -122,26 +127,55 @@ export async function POST(req) {
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
     const auditPrompt = `
-I am auditing a Shopify product page. Read the copy and data below and output a strict, factual audit.
-Do NOT write a description. Do NOT suggest a rewrite. Just audit. NEVER use em dashes.
-You are reading the raw source of the page, not the rendered view. Do NOT flag JavaScript, CSS, HTML structure, or source-level formatting as issues. Only flag what a VISITOR would actually see and read on the page.
+Audit this Shopify product page. Do NOT write or rewrite the copy. NEVER use em dashes.
+You are reading the raw source of the page, not the rendered view. Do NOT flag JavaScript, CSS, HTML structure, or source-level formatting. Only flag what a VISITOR would actually see and read.
 
-1. factsFound: List ONLY facts relevant to the product description (specs, materials, dimensions, claims, reviews, guarantee). Do NOT list shipping times, stock status, or processing times.
+STEP 0: Page State Check
+First, determine: does this page have a product description with 3+ sentences of actual copy (not just a title, price, and guarantee)?
+- If NO (page is essentially empty: title + price + guarantee only):
+  Set isBlankPage to true, set blankPageMessage to:
+  "BLANK PAGE. Ask client for (max 3):
+  1. [the specific number/fact needed for the headline]
+  2. [material or construction]
+  3. [the one differentiator vs. the obvious alternative]"
+  Leave factsFound, missingFactsNeeded, flaggedClaims, and sectionAudit as empty arrays [], set selfCheckPassed to true, and STOP.
+- If YES:
+  Set isBlankPage to false, blankPageMessage to "", and continue to Steps 1-4:
 
-2. missingFactsNeeded: List ONLY facts needed to WRITE the product description (such as material, dimensions, weight, capacity, box contents, care, differentiator, customer quote, guarantee). Do NOT list operational details like shipping times, contact info, or stock status.
+STEP 4 FIRST (Flagged Claims -> populate flaggedClaims):
+Flag ONLY these 4 specific claim types. Do NOT flag anything else:
+- MEDICAL OUTCOME PROMISES: "eliminates pain," "cures," "regenerates tissue," "reduces inflammation," "treats [condition]," "heals"
+- NUMBERS WITHOUT A SOURCE: "100,000+ customers," "#1 brand," "best in class" (no citation or test)
+- CONTRADICTORY SPECS: same attribute listed with two different values on the page
+- TECHNICALLY INACCURATE: a claim that is factually wrong about how the product works (e.g., "shuts off your vision senses")
+Do NOT flag: use-case descriptions ("use during therapy," "accompany your session"), marketing adjectives ("premium," "comfortable," "ultra soft"), grammar or formatting issues, the word "risk free" in a guarantee context, or JS/HTML/CSS.
 
-3. flaggedClaims: Flag any claim on the page that is unprovable, redundant, or technically inaccurate.
-CRITICAL RULE FOR flaggedClaims: Only flag as "LIABILITY RISK: [exact quote and explanation]" claims that promise a specific medical or therapeutic OUTCOME (e.g., "eliminates pain", "cures", "regenerates tissue", "reduces inflammation"). Do NOT flag use-case descriptions (e.g., "use during therapy", "accompany your session", "for post-workout recovery") as liability risks—those are context, not outcome promises. Medical outcome liability risks take priority over all other flags.
+STEP 1 (7-Section Check -> populate sectionAudit):
+For each of the 7 sections, set status to "STRONG", "WEAK", or "MISSING", and give 1 sentence of justification:
+1. Headline (has a specific number or concrete outcome?)
+2. Imagine/moment (names 2+ specific scenes, sounds, or physical sensations?)
+3. Specs (real verifiable facts? Any bullet restating the headline?)
+4. Best-for (specific moments or locations, not a reworded benefit?)
+5. Differentiator (mechanical HOW vs. an obvious alternative?)
+6. Customer quote (mentions a specific detail of THIS product?)
+7. Guarantee (exact duration, clean formatting?)
+CONSISTENCY RULE: If a fact is flagged in flaggedClaims, the section containing it in sectionAudit MUST be marked WEAK, not STRONG. If a section is marked STRONG, do NOT flag the same fact in flaggedClaims.
 
-4. sectionAudit: Evaluate ALL 7 sections below. For each, set status to "MISSING", "WEAK", or "STRONG", and explain why in 1 direct sentence:
-   - Headline (has a number or concrete outcome?)
-   - Imagine/moment (names specific scenes, not abstract feelings?)
-   - Specs (real facts, not restating the headline?)
-   - Best-for (specific scenarios, not reworded benefit?)
-   - Differentiator (mechanical HOW, not "designed to enhance"?)
-   - Customer quote (mentions a specific detail of THIS product?)
-   - Guarantee (exact days, clean formatting?)
-CONSISTENCY RULE FOR sectionAudit: Do NOT mark a section as STRONG if the same fact or claim is flagged in flaggedClaims. If a headline number or claim is flagged as unprovable or a liability risk, the Headline MUST be marked WEAK, not STRONG.
+STEP 2 (Facts Found on Page -> populate factsFound):
+List every fact relevant to the product description (specs, materials, dimensions, claims, reviews, guarantee terms).
+Do NOT list: shipping times, stock status, processing times, contact info, or any operational detail.
+
+STEP 3 (Missing Facts -> populate missingFactsNeeded, MAX ${maxMissing} items):
+List a maximum of ${maxMissing} missing facts the client needs to provide, prioritized in this exact order:
+1. The specific number/fact needed for the headline
+2. Material or construction
+3. The differentiator (what makes it different from the obvious alternative)
+4. One customer quote mentioning a specific detail
+5. Guarantee terms (exact days, conditions)
+Do NOT list more than ${maxMissing} items.
+
+SELF-CHECK BEFORE OUTPUTTING:
+Verify Step 0, the 4-type Flagged Claims filter, the MAX ${maxMissing} Missing Facts cap, Step 1 vs Step 4 consistency, zero shipping/stock/operational details in Facts Found, and zero rewritten copy. Set selfCheckPassed to true only after all checks pass.
 
 PRODUCT DATA:
 - Title: ${title}

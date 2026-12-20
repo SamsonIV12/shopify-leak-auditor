@@ -144,6 +144,16 @@ export default function Home() {
 
   function copySingleProductAudit() {
     if (!productAudit) return;
+
+    if (productAudit.isBlankPage) {
+      navigator.clipboard.writeText(
+        `PRODUCT PAGE AUDIT: ${productAudit.productTitle} (${productAudit.price})\n${productAudit.productUrl}\n\n${productAudit.blankPageMessage}`
+      );
+      setCopiedProductAudit(true);
+      setTimeout(() => setCopiedProductAudit(false), 2000);
+      return;
+    }
+
     const sections = (productAudit.sectionAudit || [])
       .map((s) => `- ${s.section}: [${s.status}] ${s.reason}`)
       .join("\n");
@@ -164,7 +174,7 @@ export default function Home() {
       "3. MISSING FACTS NEEDED FROM CLIENT:",
       missing || "- None",
       "",
-      "4. FLAGGED CLAIMS (UNPROVABLE / REDUNDANT / INACCURATE):",
+      "4. FLAGGED CLAIMS:",
       flagged || "- None",
     ].join("\n");
 
@@ -598,7 +608,13 @@ export default function Home() {
                 </div>
               )}
 
-              {productAudit && (
+              {productAudit && productAudit.isBlankPage && (
+                <div className="bg-amber-50 border border-amber-200 text-amber-950 rounded-xl p-5 text-sm whitespace-pre-line">
+                  {productAudit.blankPageMessage}
+                </div>
+              )}
+
+              {productAudit && !productAudit.isBlankPage && (
                 <div className="space-y-6">
                   {/* 1. 7-Section Check */}
                   <div>
@@ -655,7 +671,7 @@ export default function Home() {
                   {/* 4. Flagged Claims */}
                   <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
                     <h4 className="text-xs font-bold uppercase text-amber-900 mb-2">
-                      4. Flagged Claims (Unprovable, Redundant, or Inaccurate)
+                      4. Flagged Claims
                     </h4>
                     {productAudit.flaggedClaims?.length > 0 ? (
                       <ul className="space-y-1 text-xs text-amber-900 list-disc pl-4">
@@ -665,7 +681,7 @@ export default function Home() {
                       </ul>
                     ) : (
                       <p className="text-xs text-amber-900">
-                        No unprovable or inaccurate claims detected.
+                        No flagged claims detected.
                       </p>
                     )}
                   </div>
