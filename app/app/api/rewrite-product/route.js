@@ -120,9 +120,10 @@ export async function POST(req) {
     $("script, style, noscript").remove();
 
     const title = productData?.title || $("h1").first().text().trim() || "Selected Product";
-    const price = productData?.variants?.[0]?.price
-      ? `$${productData.variants[0].price}`
-      : "Not listed";
+    const rawPrice = productData?.variants?.[0]?.price || "";
+    const numericPrice = parseFloat(rawPrice) || 0;
+    const price = rawPrice ? `$${rawPrice}` : "Not listed";
+
     const bodyText = productData?.body_html
       ? cheerio.load(productData.body_html).text().replace(/\s+/g, " ").trim()
       : "";
@@ -132,6 +133,44 @@ export async function POST(req) {
         ? cheerio.load(refundRes.value).text().replace(/\s+/g, " ").trim().slice(0, 600)
         : "Not found";
 
+    let priceTier = "$30–$150";
+    let tierChecklist = `
+PRICE TIER: $30–$150 (Ask ONLY for missing items from these 9):
+1. Specific number or concrete outcome for the headline
+2. Material / construction
+3. Dimensions and weight
+4. Capacity (exact count)
+5. What's in the box
+6. Care / maintenance
+7. Best-for scenarios (specific moments)
+8. One mechanical or material differentiator vs. the obvious alternative
+9. One real customer quote mentioning a SPECIFIC detail of this product (plus guarantee if not in refund policy)`;
+
+    if (numericPrice > 0 && numericPrice < 30) {
+      priceTier = "Under $30";
+      tierChecklist = `
+PRICE TIER: Under $30 (STRICTLY ask ONLY for missing items from these 4 — DO NOT ask for dimensions, weight, care, best-for, or customer quote):
+1. Specific number or concrete outcome for the headline
+2. Material (what it's made of)
+3. What's in the box
+4. One differentiator vs. the obvious alternative`;
+    } else if (numericPrice >= 150) {
+      priceTier = numericPrice >= 1000 ? "$1,000+" : "$150–$1,000";
+      tierChecklist = `
+PRICE TIER: ${priceTier} (Ask ONLY for missing items from these 11):
+1. Specific number or concrete outcome for the headline
+2. Material / construction
+3. Dimensions and weight
+4. Capacity (exact count)
+5. What's in the box
+6. Care / maintenance
+7. Best-for scenarios (specific moments)
+8. One mechanical or material differentiator vs. the obvious alternative
+9. One real customer quote mentioning a SPECIFIC detail of this product
+10. Material story (origin, craft, or testing)
+11. Scarcity or limited availability (if applicable)`;
+    }
+
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
     if (action === "inspect") {
@@ -139,38 +178,18 @@ export async function POST(req) {
 You are a Shopify product description writer. Follow STEPS 1, 2, and 3 in order. Do NOT guess, assume, or hallucinate any fact.
 
 STEP 1: Extract available facts
-From the scraped data below, extract every verifiable fact into availableFacts:
-- Product name, price
-- Dimensions, weight, material, finish
-- Capacity (exact count)
-- Battery / power / charging
-- What's in the box
-- Care / cleaning instructions
-- Standards / certifications / patents
-- Guarantee / warranty policy
-- Customer reviews (quote + name)
-- Any claims with numbers (dB, %, mm, g, hours, etc.)
-- Any "not included" or limitation statements
+From the scraped data below, extract every verifiable fact into availableFacts (name, price, dimensions, weight, material, capacity, battery, box contents, care, certifications, guarantee, reviews, numbers, limitations).
 
-STEP 2 & 3: Identify gaps & ask ONLY for missing facts
-Compare what you found against this 11-item checklist:
-1. Specific number or concrete outcome for the headline
-2. Material / construction (what it's made of)
-3. Dimensions and weight
-4. Capacity (exact count, not "several" or "multiple")
-5. What's in the box
-6. Care / maintenance
-7. Best-for scenarios (specific moments, not generic)
-8. One mechanical or material differentiator vs. the obvious alternative
-9. One real customer quote mentioning a SPECIFIC detail of this product
-10. Guarantee / warranty (exact days, exact terms)
-11. Any claims on the current page that are unprovable or technically inaccurate
+STEP 2 & 3: Identify gaps based on Price Tier
+${tierChecklist}
 
-For each missing item, add a question to "questions" (with key, label, placeholder, and defaultValue: ""). Do NOT guess or write "typically". If an item IS already clearly answered in the scraped data, you may omit it from questions or pre-fill defaultValue with the exact scraped fact.
+For each missing item in the tier checklist above, add a question to "questions" (with key, label, placeholder, and defaultValue: "").
+If an item is ALREADY clearly answered in the scraped data, omit it from questions or pre-fill defaultValue.
+NEVER ask questions outside the tier checklist above.
 
 SCRAPED PRODUCT DATA:
 - Title: ${title}
-- Price: ${price}
+- Price: ${price} (${priceTier})
 - Shopify Description: "${bodyText || "(Empty)"}"
 - Live Page Text: "${liveMainText}"
 - Refund Policy: "${refundText}"
@@ -192,8 +211,8 @@ SCRAPED PRODUCT DATA:
 You are a Shopify product description writer. Execute STEP 4 and STEP 5 using ONLY the verified scraped facts and the user's answers below. Do NOT guess or invent any fact.
 
 STEP 4: Write the description (rewrittenDescription)
-Match the depth to the product price (${price}):
-- Under $30 (commodity): Headline + specs + 1 differentiator. Skip imagine line, mini-story, and quote.
+Match the depth to the product price (${price}, tier: ${priceTier}):
+- Under $30 (commodity): Headline + specs + 1 differentiator. Skip imagine line, best-for, mini-story, and quote.
 - $30–$150: Full 7-section structure below.
 - $150–$1,000: Full 7-section structure + material story + scarcity (if applicable).
 - $1,000+: Spec table + standards/compliance + efficiency differentiator + technical quote. No imagine lines, no sensory words, no "best for weekend golf."
@@ -219,7 +238,7 @@ List:
 - Any claims from the original page that couldn't be verified from provided facts
 - Any line that might be technically inaccurate
 
-Also set priceTierUsed (e.g. "Under $30", "$30–$150", "$150–$1,000", or "$1,000+") and buyerObjections (top 3 remaining buyer hesitations).
+Also set priceTierUsed to "${priceTier}" and buyerObjections (top 3 remaining buyer hesitations).
 
 SCRAPED PRODUCT DATA:
 - Title: ${title}
