@@ -1,0 +1,135 @@
+import { NextResponse } from "next/server";
+import * as cheerio from "cheerio";
+import { GoogleGenAI, Type } from "@google/genai";
+
+export const maxDuration = 60;
+
+const FETCH_HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+};
+
+const rewriteSchema = {
+  type: Type.OBJECT,
+  properties: {
+    productTitle: { type: Type.STRING },
+    productUrl: { type: Type.STRING },
+    buyerObjections: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
+    rewrittenDescription: { type: Type.STRING },
+    suggestedAltText: { type: Type.STRING },
+  },
+  required: [
+    "productTitle",
+    "productUrl",
+    "buyerObjections",
+    "rewrittenDescription",
+    "suggestedAltText",
+  ],
+};
+
+export async function POST(req) {
+  try {
+    const { productUrl } = await req.json();
+    if (!productUrl) {
+      return NextResponse.json({ error: "Product URL is required." }, { status: 400 });
+    }
+
+    let cleaned = productUrl.trim();
+    if (!/^https?:\/\//i.test(cleaned)) cleaned = "https://" + cleaned;
+    const parsedUrl = new URL(cleaned);
+    const cleanProductUrl = `${parsedUrl.origin}${parsedUrl.pathname.replace(/\/$/, "")}`;
+
+    const [htmlRes, jsonRes, shipRes, refundRes] = await Promise.allSettled([
+      fetch(cleanProductUrl, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) }).then((r) => r.text()),
+      fetch(`${cleanProductUrl}.json`, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) }).then((r) => r.json()),
+      fetch(`${parsedUrl.origin}/policies/shipping-policy`, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(3500) }).then((r) => r.text()),
+      fetch(`${parsedUrl.origin}/policies/refund-policy`, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(3500) }).then((r) => r.text()),
+    ]);
+
+    const productData = jsonRes.status === "fulfilled" ? jsonRes.value?.product : null;
+    const html = htmlRes.status === "fulfilled" ? htmlRes.value : "";
+    const $ = cheerio.load(html || "");
+
+    const title = productData?.title || $("h1").first().text().trim() || "Selected Product";
+    const price = productData?.variants?.[0]?.price || "";
+    const bodyText = productData?.body_html
+      ? cheerio.load(productData.body_html).text().replace(/\s+/g, " ").trim()
+      : "";
+    const liveMainText = $("main").text().replace(/\s+/g, " ").trim().slice(0, 1200);
+    const shippingText =
+      shipRes.status === "fulfilled"
+        ? cheerio.load(shipRes.value).text().replace(/\s+/g, " ").trim().slice(0, 500)
+        : "Not found";
+    const refundText =
+      refundRes.status === "fulfilled"
+        ? cheerio.load(refundRes.value).text().replace(/\s+/g, " ").trim().slice(0, 500)
+        : "Not found";
+
+    if (!process.env.GEMINI_API_KEY) {
+      return NextResponse.json({ error: "GEMINI_API_KEY not configured." }, { status: 500 });
+    }
+
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const prompt = `
+You are a senior Shopify CRO Copywriter. Rewrite this exact product page to remove buyer hesitation.
+
+STRICT GROUNDING & TONE RULES:
+1. ONLY reference real product details, prices, specs, and shipping/return terms provided below. NEVER invent measurements, materials, certifications, stories, or fake customer reviews.
+2. NEVER use em dashes or en dashes. Use commas or periods instead.
+3. Do NOT use [Insert X] brackets inside the description.
+4. Keep total rewrittenDescription length around 150 to 250 words, formatted with clear line breaks and white space between sections.
+
+REQUIRED STRUCTURE FOR rewrittenDescription:
+1. Headline (first line, bold using **...**): State the #1 benefit, NOT the product name.
+2. Opening line: State the main benefit or problem solved. Never start with "Introducing..." or "We're proud to...".
+3. "Imagine" moment + sensory detail: One short paragraph starting with "Imagine..." using 1 to 2 vivid sensory words tied to the product.
+4. Specs / What's in the box: Bullet list (- ) using real numbers/materials/care from the data below.
+5. Best-for scenarios: 1 to 2 lines naming exact everyday moments this product fits.
+6. Why it's different / Social proof: Include ONLY if real proof, story, or review quotes appear in the scraped text below. If not present, do not invent them; instead add a short "Note for Store Owner: Add 1 verified customer review and confirm any missing specs." line at the very end.
+
+PRODUCT DATA:
+- Title: ${title}
+- Price: ${price || "Not listed"}
+- URL: ${cleanProductUrl}
+- Shopify Description: "${bodyText || "(Empty)"}"
+- Live Page Text: "${liveMainText}"
+- Shipping Policy: "${shippingText}"
+- Refund Policy: "${refundText}"
+`;
+
+    const models = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
+    for (const modelName of models) {
+      try {
+        const response = await Promise.race([
+          ai.models.generateContent({
+            model: modelName,
+            contents: prompt,
+            config: {
+              responseMimeType: "application/json",
+              responseSchema: rewriteSchema,
+            },
+          }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("AI timeout")), 7000)),
+        ]);
+
+        const parsed = JSON.parse(response.text);
+        return NextResponse.json({ productRewrite: parsed });
+      } catch {
+        // try next model
+      }
+    }
+
+    return NextResponse.json(
+      { error: "AI models are currently busy. Please try again in a moment." },
+      { status: 503 }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      { error: err?.message || "Failed to rewrite this product." },
+      { status: 500 }
+    );
+  }
+}

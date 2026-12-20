@@ -23,6 +23,9 @@ export default function Home() {
   const [result, setResult] = useState(null);
   const [copied, setCopied] = useState(false);
   const [copiedReport, setCopiedReport] = useState(false);
+  const [customProductUrl, setCustomProductUrl] = useState("");
+  const [rewritingProduct, setRewritingProduct] = useState(false);
+  const [rewriteError, setRewriteError] = useState("");
 
   async function runAudit(targetUrl) {
     const storeToScan = (targetUrl ?? url).trim();
@@ -135,6 +138,49 @@ export default function Home() {
     setTimeout(() => setCopiedReport(false), 2000);
   }
 
+  async function rewriteSpecificProduct(targetProductUrl) {
+    const cleanUrl = (targetProductUrl || customProductUrl).trim();
+    if (!cleanUrl) return;
+
+    setRewritingProduct(true);
+    setRewriteError("");
+
+    try {
+      const res = await fetch("/api/rewrite-product", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productUrl: cleanUrl }),
+      });
+      const raw = await res.text();
+      let data;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        throw new Error("Timed out rewriting this product. Please try again.");
+      }
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to rewrite product.");
+      }
+
+      setResult((prev) => ({
+        ...prev,
+        aiInsights: {
+          ...(prev?.aiInsights || {}),
+          available: true,
+          productRewrite: data.productRewrite,
+        },
+      }));
+
+      document
+        .getElementById("product-rewrite-card")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      setRewriteError(err.message || "Could not rewrite product.");
+    } finally {
+      setRewritingProduct(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
       {/* Header / Hero */}
@@ -212,7 +258,6 @@ export default function Home() {
 
         {result && (
           <div className="space-y-8">
-            {/* Non-Shopify warning if applicable */}
             {!result.isShopify && (
               <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 text-sm">
                 <strong>Note:</strong> This site doesn’t appear to expose standard
@@ -338,7 +383,7 @@ export default function Home() {
                 )}
               </div>
             )}
-            
+
             {/* Executive CRO Audit Report */}
             {result.aiInsights?.available &&
               result.aiInsights?.croOpportunities?.length > 0 && (
@@ -476,14 +521,17 @@ export default function Home() {
             {/* Live AI Product Rewrite */}
             {result.aiInsights?.available &&
               result.aiInsights?.productRewrite?.rewrittenDescription && (
-                <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm">
+                <div
+                  id="product-rewrite-card"
+                  className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm"
+                >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                     <div>
                       <span className="text-xs font-semibold uppercase tracking-wider text-emerald-600">
                         Live AI Fix Sample
                       </span>
                       <h3 className="text-xl font-bold text-slate-900">
-                        Weakest Product Rewrite:{" "}
+                        Product Rewrite:{" "}
                         {result.aiInsights.productRewrite.productTitle}
                       </h3>
                     </div>
@@ -498,6 +546,28 @@ export default function Home() {
                       </a>
                     )}
                   </div>
+
+                  {/* Custom Product URL Rewriter */}
+                  <div className="flex flex-col sm:flex-row gap-2 mb-5 pb-5 border-b border-slate-100">
+                    <input
+                      type="text"
+                      value={customProductUrl}
+                      onChange={(e) => setCustomProductUrl(e.target.value)}
+                      placeholder="Paste any product URL from this store to rewrite..."
+                      className="flex-1 px-3.5 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={rewritingProduct}
+                      onClick={() => rewriteSpecificProduct()}
+                      className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-300 text-slate-950 text-sm font-semibold cursor-pointer shrink-0"
+                    >
+                      {rewritingProduct ? "Rewriting..." : "Rewrite Product"}
+                    </button>
+                  </div>
+                  {rewriteError && (
+                    <p className="text-xs text-rose-600 mb-3">{rewriteError}</p>
+                  )}
 
                   {result.aiInsights.productRewrite.buyerObjections?.length > 0 && (
                     <div className="mb-5 bg-slate-50 border border-slate-200 rounded-xl p-4">
@@ -550,7 +620,7 @@ export default function Home() {
                       Products Needing Fixes ({result.flaggedProducts.length})
                     </h3>
                     <p className="text-sm text-slate-500">
-                      Showing top 15 worst products. Download CSV for the full list.
+                      Showing top 15 worst products. Click Rewrite on any product or download the full CSV.
                     </p>
                   </div>
                   <button
@@ -570,6 +640,7 @@ export default function Home() {
                         <th className="py-3 pr-4">Words</th>
                         <th className="py-3 pr-4">Missing Alt</th>
                         <th className="py-3">Detected Gaps</th>
+                        <th className="py-3 pl-4 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -591,6 +662,16 @@ export default function Home() {
                           </td>
                           <td className="py-3 text-slate-600">
                             {p.issues.join(", ")}
+                          </td>
+                          <td className="py-3 pl-4 text-right">
+                            <button
+                              type="button"
+                              disabled={rewritingProduct}
+                              onClick={() => rewriteSpecificProduct(p.url)}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 font-semibold text-xs cursor-pointer"
+                            >
+                              {rewritingProduct ? "..." : "Rewrite"}
+                            </button>
                           </td>
                         </tr>
                       ))}
