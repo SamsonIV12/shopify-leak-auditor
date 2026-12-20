@@ -13,7 +13,11 @@ const inspectSchema = {
   type: Type.OBJECT,
   properties: {
     productTitle: { type: Type.STRING },
-    foundSummary: { type: Type.STRING },
+    price: { type: Type.STRING },
+    availableFacts: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
     questions: {
       type: Type.ARRAY,
       items: {
@@ -28,7 +32,7 @@ const inspectSchema = {
       },
     },
   },
-  required: ["productTitle", "foundSummary", "questions"],
+  required: ["productTitle", "price", "availableFacts", "questions"],
 };
 
 const rewriteSchema = {
@@ -36,24 +40,35 @@ const rewriteSchema = {
   properties: {
     productTitle: { type: Type.STRING },
     productUrl: { type: Type.STRING },
+    priceTierUsed: { type: Type.STRING },
     buyerObjections: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
     },
     rewrittenDescription: { type: Type.STRING },
+    flags: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
     suggestedAltText: { type: Type.STRING },
   },
   required: [
     "productTitle",
     "productUrl",
+    "priceTierUsed",
     "buyerObjections",
     "rewrittenDescription",
+    "flags",
     "suggestedAltText",
   ],
 };
 
 async function runGemini(ai, prompt, schema) {
-  const models = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
+  const models = [
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+  ];
   for (const modelName of models) {
     try {
       const response = await Promise.race([
@@ -65,7 +80,9 @@ async function runGemini(ai, prompt, schema) {
             responseSchema: schema,
           },
         }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("AI timeout")), 7000)),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("AI timeout")), 20000)
+        ),
       ]);
       return JSON.parse(response.text);
     } catch {
@@ -91,11 +108,10 @@ export async function POST(req) {
     const parsedUrl = new URL(cleaned);
     const cleanProductUrl = `${parsedUrl.origin}${parsedUrl.pathname.replace(/\/$/, "")}`;
 
-    const [htmlRes, jsonRes, shipRes, refundRes] = await Promise.allSettled([
-      fetch(cleanProductUrl, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) }).then((r) => r.text()),
-      fetch(`${cleanProductUrl}.json`, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) }).then((r) => r.json()),
-      fetch(`${parsedUrl.origin}/policies/shipping-policy`, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(3500) }).then((r) => r.text()),
-      fetch(`${parsedUrl.origin}/policies/refund-policy`, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(3500) }).then((r) => r.text()),
+    const [htmlRes, jsonRes, refundRes] = await Promise.allSettled([
+      fetch(cleanProductUrl, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(6000) }).then((r) => r.text()),
+      fetch(`${cleanProductUrl}.json`, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(6000) }).then((r) => r.json()),
+      fetch(`${parsedUrl.origin}/policies/refund-policy`, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(6000) }).then((r) => r.text()),
     ]);
 
     const productData = jsonRes.status === "fulfilled" ? jsonRes.value?.product : null;
@@ -104,35 +120,57 @@ export async function POST(req) {
     $("script, style, noscript").remove();
 
     const title = productData?.title || $("h1").first().text().trim() || "Selected Product";
+    const price = productData?.variants?.[0]?.price
+      ? `$${productData.variants[0].price}`
+      : "Not listed";
     const bodyText = productData?.body_html
       ? cheerio.load(productData.body_html).text().replace(/\s+/g, " ").trim()
       : "";
     const liveMainText = $("main").text().replace(/\s+/g, " ").trim().slice(0, 4500);
     const refundText =
       refundRes.status === "fulfilled"
-        ? cheerio.load(refundRes.value).text().replace(/\s+/g, " ").trim().slice(0, 500)
+        ? cheerio.load(refundRes.value).text().replace(/\s+/g, " ").trim().slice(0, 600)
         : "Not found";
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
     if (action === "inspect") {
       const inspectPrompt = `
-You are preparing to write a 10-rule Shopify product description for "${title}".
-Look at the scraped product data and refund policy below.
+You are a Shopify product description writer. Follow STEPS 1, 2, and 3 in order. Do NOT guess, assume, or hallucinate any fact.
 
-1. Summarize in 1 short sentence what you already found on the page (foundSummary).
-2. Return 5 questions to collect everything needed for a complete copy:
-   - key: "keySpecs", label: "Key specs (material, size, weight, battery, what's in the box, care)"
-   - key: "mainBenefit", label: "Main benefit (#1 problem solved, in one sentence)"
-   - key: "targetCustomer", label: "Target customer (who buys this and why)"
-   - key: "differentiator", label: "Differentiator (how it beats the obvious alternative)"
-   - key: "customerQuote", label: "Customer quote + name (paste 1 real review from their page)"
-   - key: "guarantee", label: "Guarantee (e.g. 90-day money-back guarantee)"
+STEP 1: Extract available facts
+From the scraped data below, extract every verifiable fact into availableFacts:
+- Product name, price
+- Dimensions, weight, material, finish
+- Capacity (exact count)
+- Battery / power / charging
+- What's in the box
+- Care / cleaning instructions
+- Standards / certifications / patents
+- Guarantee / warranty policy
+- Customer reviews (quote + name)
+- Any claims with numbers (dB, %, mm, g, hours, etc.)
+- Any "not included" or limitation statements
 
-For each question, if the answer is ALREADY clearly present in the scraped data below, put it in defaultValue! If it is missing from the scraped data, leave defaultValue as "".
+STEP 2 & 3: Identify gaps & ask ONLY for missing facts
+Compare what you found against this 11-item checklist:
+1. Specific number or concrete outcome for the headline
+2. Material / construction (what it's made of)
+3. Dimensions and weight
+4. Capacity (exact count, not "several" or "multiple")
+5. What's in the box
+6. Care / maintenance
+7. Best-for scenarios (specific moments, not generic)
+8. One mechanical or material differentiator vs. the obvious alternative
+9. One real customer quote mentioning a SPECIFIC detail of this product
+10. Guarantee / warranty (exact days, exact terms)
+11. Any claims on the current page that are unprovable or technically inaccurate
 
-SCRAPED DATA:
+For each missing item, add a question to "questions" (with key, label, placeholder, and defaultValue: ""). Do NOT guess or write "typically". If an item IS already clearly answered in the scraped data, you may omit it from questions or pre-fill defaultValue with the exact scraped fact.
+
+SCRAPED PRODUCT DATA:
 - Title: ${title}
+- Price: ${price}
 - Shopify Description: "${bodyText || "(Empty)"}"
 - Live Page Text: "${liveMainText}"
 - Refund Policy: "${refundText}"
@@ -145,34 +183,53 @@ SCRAPED DATA:
       });
     }
 
-    // action === "generate"
+    // action === "generate" -> STEP 4 & STEP 5
     const formattedAnswers = Object.entries(userAnswers)
       .map(([k, v]) => `- ${k}: ${v || "Not provided"}`)
       .join("\n");
 
     const generatePrompt = `
-Write a Shopify product description for "${title}" using the scraped data AND the user-provided details below.
+You are a Shopify product description writer. Execute STEP 4 and STEP 5 using ONLY the verified scraped facts and the user's answers below. Do NOT guess or invent any fact.
 
-FOLLOW THESE 10 RULES STRICTLY:
-1. First line = headline with a specific number or concrete outcome. No "Immerse yourself," "Experience the full effects," or mood-only phrases.
-2. Second section = one "Imagine…" sentence naming 2 to 3 specific sounds, physical feelings, or scenes the customer will experience. No abstract words like "calm" or "peaceful" without a concrete noun attached.
-3. Specs as a bullet list (- ). Every bullet must be a verifiable fact (number, material, dimension, count, care). No restating the headline.
-4. One line: "Best for [specific scenario 1], [scenario 2], or [scenario 3]."
-5. One line: "Unlike [obvious competitor/alternative], [concrete reason this is different]."
-6. One customer quote + name.
-7. Guarantee line at the end.
-8. Total length: 100 to 200 words with blank lines between sections.
-9. Do NOT include: price, image alt text, internal notes, brand history, "we're proud to," "high quality," "premium," ** markdown stars, em dashes, or any claim you cannot prove.
-10. Write in the target customer's everyday language.
+STEP 4: Write the description (rewrittenDescription)
+Match the depth to the product price (${price}):
+- Under $30 (commodity): Headline + specs + 1 differentiator. Skip imagine line, mini-story, and quote.
+- $30–$150: Full 7-section structure below.
+- $150–$1,000: Full 7-section structure + material story + scarcity (if applicable).
+- $1,000+: Spec table + standards/compliance + efficiency differentiator + technical quote. No imagine lines, no sensory words, no "best for weekend golf."
 
-SCRAPED DATA:
-- Product: ${title}
+7-SECTION STRUCTURE (for $30–$1,000 tier):
+1. Headline — One sentence. Must contain a specific number or concrete outcome. No "Immerse yourself," "Experience the full effects," "Elevate your," or any mood-only phrase. No guarantee in the headline.
+2. Imagine / moment — One or two sentences. Name 2 to 3 SPECIFIC sounds, feelings, or scenes. No abstract words ("calm," "peaceful," "premium") without a concrete noun attached. For pro/B2B products, skip this section entirely.
+3. Specs — Bullet list (- ). Every bullet must be a verifiable fact (number, material, dimension, count). No bullet may restate the headline. No "several," "multiple," "various." Use numbers.
+4. Best for — One line. 2 to 3 specific scenarios (a moment or location, not a reworded benefit).
+5. Differentiator — One or two lines. "Unlike [obvious alternative], this [mechanical/material reason]." Must be a HOW, not a WHAT. No "designed specifically to enhance your experience."
+6. Customer quote — One quote + name mentioning a specific detail of THIS product. If not provided, write [QUOTE NEEDED].
+7. Guarantee — One line. Exact days, exact terms.
+
+HARD RULES:
+- Total length: 100–200 words (consumer) or 150–300 words (premium), with blank lines between sections.
+- Do NOT include: price, image alt text, internal notes, brand history, "we're proud to," "high quality," "premium," "luxury," "best in class," "top-notch," ** markdown stars, or em dashes.
+- No "TBD" in the final output. If a required fact is still missing, flag it as [CONFIRM: fact needed].
+- Write in the customer's language, not the brand's language.
+
+STEP 5: FLAG (populate the "flags" array)
+List:
+- Any [CONFIRM:] or [QUOTE NEEDED] tags that need input before publishing
+- Any claims from the original page that couldn't be verified from provided facts
+- Any line that might be technically inaccurate
+
+Also set priceTierUsed (e.g. "Under $30", "$30–$150", "$150–$1,000", or "$1,000+") and buyerObjections (top 3 remaining buyer hesitations).
+
+SCRAPED PRODUCT DATA:
+- Title: ${title}
+- Price: ${price}
 - URL: ${cleanProductUrl}
 - Shopify Description: "${bodyText || "(Empty)"}"
-- Live Page Text: "${liveMainText.slice(0, 2000)}"
+- Live Page Text: "${liveMainText.slice(0, 2500)}"
 - Refund Policy: "${refundText}"
 
-USER-PROVIDED DETAILS (USE THESE DIRECTLY):
+USER-PROVIDED ANSWERS:
 ${formattedAnswers}
 `;
 
