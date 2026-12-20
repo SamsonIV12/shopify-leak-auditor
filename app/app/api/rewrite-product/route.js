@@ -74,28 +74,24 @@ export async function POST(req) {
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const prompt = `
-You are a senior Shopify CRO Copywriter. Rewrite this exact product page so the description is 100% customer-facing and ready to publish.
+Write a Shopify product description for the product below using ONLY the real scraped data provided. Never invent numbers, materials, or reviews that are not in the data.
 
-STRICT RULES:
-1. GROUNDING: ONLY reference real product details, specs, differentiators, and reviews found in the data below. NEVER invent measurements, materials, dB ratings, battery hours, certifications, or fake quotes.
-2. WHAT TO EXCLUDE FROM rewrittenDescription:
-   - NEVER include the product price.
-   - NEVER include internal notes like "Note for Store Owner", TODOs, [Insert X] brackets, or image alt text inside rewrittenDescription.
-   - NEVER use ** markdown asterisks, em dashes, or en dashes.
-   - NEVER repeat the headline or vague benefits inside the spec bullets (e.g. do NOT write "- Combines heat therapy"). Bullets must ONLY contain concrete specs (materials, dimensions, weight, levels, battery, box contents, care) found in the data. If no concrete specs exist in the data, omit the bullet list completely.
-3. WHAT TO INCLUDE IN buyerObjections:
-   - List the 3 biggest missing physical specs or proof gaps (e.g. missing weight/battery/material/care or review proof) so the store owner knows what needs to be added.
+FOLLOW THESE 10 RULES STRICTLY:
+1. First line = headline with a specific number or concrete outcome from the data. No "Immerse yourself," "Experience the full effects," or mood-only phrases.
+2. Second section = one "Imagine…" sentence naming 2 to 3 specific sounds, physical feelings, or scenes the customer will experience. No abstract words like "calm" or "peaceful" without a concrete noun attached.
+3. Specs as a bullet list (- ). Every bullet must be a verifiable fact (number, material, dimension, count, care) from the data below. No restating the headline. If zero verifiable specs exist in the data, write "- Specs not listed on page (add material, dimensions, and box contents)".
+4. One line: "Best for [specific scenario 1], [scenario 2], or [scenario 3]."
+5. One line: "Unlike [obvious competitor/alternative], [concrete reason this is different based on the data]."
+6. One customer quote + name if a real quote appears in the scraped text below; otherwise write "Customer review: TBD".
+7. Guarantee line at the end using the exact real refund/guarantee terms below (if none found, omit).
+8. Total length: 100 to 200 words with blank lines between sections.
+9. Do NOT include: price, image alt text, brand history, "we're proud to," "high quality," "premium," ** markdown stars, em dashes, or any claim you cannot prove from the data.
+10. Write in the target customer's everyday language.
 
-REQUIRED STRUCTURE FOR rewrittenDescription (150 to 250 words, white space between sections):
-1. Headline (first line, plain text, no asterisks): A concrete, specific benefit based on real product data.
-2. Opening line: State the #1 problem solved or benefit. Never start with "Introducing..." or "We're proud to...".
-3. "Imagine" moment + sensory detail: One short paragraph starting with "Imagine..." using 1 to 2 vivid sensory words tied to the product.
-4. Specs / What's in the box: Bullet list (- ) of concrete physical specs ONLY from the data below.
-5. Best-for scenarios: 1 to 2 lines naming exact everyday moments this product fits.
-6. Differentiator & Social proof: Include ONLY if real proof, differentiator, or a verified customer quote exists in the data below. Otherwise omit cleanly.
+Also populate buyerObjections with the 3 most important missing specs or proof gaps found in the data.
 
-PRODUCT DATA:
-- Title: ${title}
+SCRAPED PRODUCT & POLICY DATA:
+- Product: ${title}
 - URL: ${cleanProductUrl}
 - Shopify Description: "${bodyText || "(Empty)"}"
 - Live Page Text: "${liveMainText}"
