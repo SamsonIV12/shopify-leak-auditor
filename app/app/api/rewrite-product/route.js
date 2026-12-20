@@ -54,7 +54,6 @@ export async function POST(req) {
     const $ = cheerio.load(html || "");
 
     const title = productData?.title || $("h1").first().text().trim() || "Selected Product";
-    const price = productData?.variants?.[0]?.price || "";
     const bodyText = productData?.body_html
       ? cheerio.load(productData.body_html).text().replace(/\s+/g, " ").trim()
       : "";
@@ -74,25 +73,27 @@ export async function POST(req) {
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const prompt = `
-You are a senior Shopify CRO Copywriter. Rewrite this exact product page to remove buyer hesitation.
+You are a senior Shopify CRO Copywriter. Rewrite this exact product page so the description is 100% customer-facing and ready to publish.
 
-STRICT GROUNDING & TONE RULES:
-1. ONLY reference real product details, prices, specs, and shipping/return terms provided below. NEVER invent measurements, materials, certifications, stories, or fake customer reviews.
-2. NEVER use em dashes or en dashes. Use commas or periods instead.
-3. Do NOT use [Insert X] brackets inside the description.
-4. Keep total rewrittenDescription length around 150 to 250 words, formatted with clear line breaks and white space between sections.
+STRICT RULES:
+1. GROUNDING: ONLY reference real product details, specs, differentiators, and reviews found in the data below. NEVER invent measurements, materials, dB ratings, certifications, or fake quotes.
+2. WHAT TO EXCLUDE FROM rewrittenDescription:
+   - NEVER include the product price (Shopify already displays price in the product form).
+   - NEVER include internal notes like "Note for Store Owner", TODOs, [Insert X] brackets, or image alt text inside rewrittenDescription.
+   - NEVER use ** markdown asterisks, em dashes, or en dashes.
+3. WHAT TO INCLUDE IN buyerObjections:
+   - List the 3 biggest missing specs or buyer questions (e.g., missing material, dimensions, care, or review proof) so the store owner knows what to add.
 
-REQUIRED STRUCTURE FOR rewrittenDescription:
-1. Headline (first line, bold using **...**): State the #1 benefit, NOT the product name.
-2. Opening line: State the main benefit or problem solved. Never start with "Introducing..." or "We're proud to...".
+REQUIRED STRUCTURE FOR rewrittenDescription (150 to 250 words, white space between sections):
+1. Headline (first line, plain text, no asterisks): A concrete, specific benefit based on real product data, NOT a vague mood and NOT just the product name.
+2. Opening line: State the #1 problem solved or benefit. Never start with "Introducing..." or "We're proud to...".
 3. "Imagine" moment + sensory detail: One short paragraph starting with "Imagine..." using 1 to 2 vivid sensory words tied to the product.
-4. Specs / What's in the box: Bullet list (- ) using real numbers/materials/care from the data below.
+4. Specs / What's in the box: Bullet list (- ) using only real specs/materials/care/contents present in the data below.
 5. Best-for scenarios: 1 to 2 lines naming exact everyday moments this product fits.
-6. Why it's different / Social proof: Include ONLY if real proof, story, or review quotes appear in the scraped text below. If not present, do not invent them; instead add a short "Note for Store Owner: Add 1 verified customer review and confirm any missing specs." line at the very end.
+6. Differentiator & Social proof: Include ONLY if real proof, differentiator, or a verified customer quote exists in the data below. If none exist in the data, omit them cleanly without adding a TODO note.
 
 PRODUCT DATA:
 - Title: ${title}
-- Price: ${price || "Not listed"}
 - URL: ${cleanProductUrl}
 - Shopify Description: "${bodyText || "(Empty)"}"
 - Live Page Text: "${liveMainText}"
