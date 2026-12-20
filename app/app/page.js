@@ -26,6 +26,8 @@ export default function Home() {
   const [customProductUrl, setCustomProductUrl] = useState("");
   const [rewritingProduct, setRewritingProduct] = useState(false);
   const [rewriteError, setRewriteError] = useState("");
+  const [pendingQuestions, setPendingQuestions] = useState(null);
+  const [userAnswers, setUserAnswers] = useState({});
 
   async function runAudit(targetUrl) {
     const storeToScan = (targetUrl ?? url).trim();
@@ -35,6 +37,7 @@ export default function Home() {
     setLoading(true);
     setError("");
     setResult(null);
+    setPendingQuestions(null);
 
     try {
       const res = await fetch("/api/audit", {
@@ -138,9 +141,51 @@ export default function Home() {
     setTimeout(() => setCopiedReport(false), 2000);
   }
 
-  async function rewriteSpecificProduct(targetProductUrl) {
+  async function inspectProductForQuestions(targetProductUrl) {
     const cleanUrl = (targetProductUrl || customProductUrl).trim();
     if (!cleanUrl) return;
+
+    setCustomProductUrl(cleanUrl);
+    setRewritingProduct(true);
+    setRewriteError("");
+
+    try {
+      const res = await fetch("/api/rewrite-product", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productUrl: cleanUrl, action: "inspect" }),
+      });
+      const raw = await res.text();
+      let data;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        throw new Error("Timed out inspecting this product. Please try again.");
+      }
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to inspect product.");
+      }
+
+      const initialAnswers = {};
+      for (const q of data.questions || []) {
+        initialAnswers[q.key] = q.defaultValue || "";
+      }
+      setUserAnswers(initialAnswers);
+      setPendingQuestions(data);
+
+      document
+        .getElementById("product-rewrite-card")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      setRewriteError(err.message || "Could not inspect product.");
+    } finally {
+      setRewritingProduct(false);
+    }
+  }
+
+  async function generateFinalProductCopy(e) {
+    e.preventDefault();
+    if (!pendingQuestions?.productUrl) return;
 
     setRewritingProduct(true);
     setRewriteError("");
@@ -149,17 +194,21 @@ export default function Home() {
       const res = await fetch("/api/rewrite-product", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productUrl: cleanUrl }),
+        body: JSON.stringify({
+          productUrl: pendingQuestions.productUrl,
+          action: "generate",
+          userAnswers,
+        }),
       });
       const raw = await res.text();
       let data;
       try {
         data = JSON.parse(raw);
       } catch {
-        throw new Error("Timed out rewriting this product. Please try again.");
+        throw new Error("Timed out generating copy. Please try again.");
       }
       if (!res.ok) {
-        throw new Error(data.error || "Failed to rewrite product.");
+        throw new Error(data.error || "Failed to generate copy.");
       }
 
       setResult((prev) => ({
@@ -170,12 +219,9 @@ export default function Home() {
           productRewrite: data.productRewrite,
         },
       }));
-
-      document
-        .getElementById("product-rewrite-card")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setPendingQuestions(null);
     } catch (err) {
-      setRewriteError(err.message || "Could not rewrite product.");
+      setRewriteError(err.message || "Could not generate copy.");
     } finally {
       setRewritingProduct(false);
     }
@@ -518,72 +564,133 @@ export default function Home() {
               )}
             </div>
 
-            {/* Live AI Product Rewrite */}
-            {result.aiInsights?.available &&
-              result.aiInsights?.productRewrite?.rewrittenDescription && (
-                <div
-                  id="product-rewrite-card"
-                  className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                    <div>
-                      <span className="text-xs font-semibold uppercase tracking-wider text-emerald-600">
-                        Live AI Fix Sample
-                      </span>
-                      <h3 className="text-xl font-bold text-slate-900">
-                        Product Rewrite:{" "}
-                        {result.aiInsights.productRewrite.productTitle}
-                      </h3>
-                    </div>
-                    {result.aiInsights.productRewrite.productUrl && (
-                      <a
-                        href={result.aiInsights.productRewrite.productUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs font-semibold text-emerald-700 hover:underline shrink-0"
-                      >
-                        View Live Product &rarr;
-                      </a>
-                    )}
+            {/* Live AI Product Rewrite (2-Step Interactive Flow) */}
+            {(result.aiInsights?.available || pendingQuestions) && (
+              <div
+                id="product-rewrite-card"
+                className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                  <div>
+                    <span className="text-xs font-semibold uppercase tracking-wider text-emerald-600">
+                      Live AI Fix Sample
+                    </span>
+                    <h3 className="text-xl font-bold text-slate-900">
+                      Product Rewrite:{" "}
+                      {pendingQuestions?.productTitle ||
+                        result.aiInsights?.productRewrite?.productTitle}
+                    </h3>
                   </div>
-
-                  {/* Custom Product URL Rewriter */}
-                  <div className="flex flex-col sm:flex-row gap-2 mb-5 pb-5 border-b border-slate-100">
-                    <input
-                      type="text"
-                      value={customProductUrl}
-                      onChange={(e) => setCustomProductUrl(e.target.value)}
-                      placeholder="Paste any product URL from this store to rewrite..."
-                      className="flex-1 px-3.5 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                    />
-                    <button
-                      type="button"
-                      disabled={rewritingProduct}
-                      onClick={() => rewriteSpecificProduct()}
-                      className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-300 text-slate-950 text-sm font-semibold cursor-pointer shrink-0"
+                  {(pendingQuestions?.productUrl ||
+                    result.aiInsights?.productRewrite?.productUrl) && (
+                    <a
+                      href={
+                        pendingQuestions?.productUrl ||
+                        result.aiInsights?.productRewrite?.productUrl
+                      }
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-semibold text-emerald-700 hover:underline shrink-0"
                     >
-                      {rewritingProduct ? "Rewriting..." : "Rewrite Product"}
-                    </button>
-                  </div>
-                  {rewriteError && (
-                    <p className="text-xs text-rose-600 mb-3">{rewriteError}</p>
+                      View Live Product &rarr;
+                    </a>
                   )}
+                </div>
 
-                  {result.aiInsights.productRewrite.buyerObjections?.length > 0 && (
-                    <div className="mb-5 bg-slate-50 border border-slate-200 rounded-xl p-4">
-                      <div className="text-xs font-bold uppercase text-slate-500 mb-2">
-                        Why Paid-Ad Visitors Hesitate on This Page:
+                {/* Custom Product URL Rewriter */}
+                <div className="flex flex-col sm:flex-row gap-2 mb-5 pb-5 border-b border-slate-100">
+                  <input
+                    type="text"
+                    value={customProductUrl}
+                    onChange={(e) => setCustomProductUrl(e.target.value)}
+                    placeholder="Paste any product URL from this store to rewrite..."
+                    className="flex-1 px-3.5 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                  />
+                  <button
+                    type="button"
+                    disabled={rewritingProduct}
+                    onClick={() => inspectProductForQuestions()}
+                    className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-300 text-slate-950 text-sm font-semibold cursor-pointer shrink-0"
+                  >
+                    {rewritingProduct ? "Working..." : "Inspect & Rewrite"}
+                  </button>
+                </div>
+                {rewriteError && (
+                  <p className="text-xs text-rose-600 mb-3">{rewriteError}</p>
+                )}
+
+                {/* Step 1: Questions Form before generating final copy */}
+                {pendingQuestions && (
+                  <form
+                    onSubmit={generateFinalProductCopy}
+                    className="mb-6 bg-emerald-50/60 border border-emerald-200 rounded-xl p-5 space-y-4"
+                  >
+                    <div>
+                      <div className="text-xs font-bold uppercase text-emerald-800">
+                        Step 1 of 2: Fill In Any Missing Details
                       </div>
-                      <ul className="space-y-1.5 text-sm text-slate-700 list-disc pl-5">
-                        {result.aiInsights.productRewrite.buyerObjections.map(
-                          (obj, i) => (
-                            <li key={i}>{obj}</li>
-                          )
-                        )}
-                      </ul>
+                      <p className="text-sm text-slate-700 mt-1">
+                        {pendingQuestions.foundSummary}
+                      </p>
                     </div>
-                  )}
 
+                    <div className="space-y-3">
+                      {(pendingQuestions.questions || []).map((q) => (
+                        <div key={q.key}>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            {q.label}
+                          </label>
+                          <input
+                            type="text"
+                            value={userAnswers[q.key] ?? ""}
+                            onChange={(e) =>
+                              setUserAnswers((prev) => ({
+                                ...prev,
+                                [q.key]: e.target.value,
+                              }))
+                            }
+                            placeholder={q.placeholder}
+                            className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                          />
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex gap-2 pt-2">
+                      <button
+                        type="submit"
+                        disabled={rewritingProduct}
+                        className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-300 text-slate-950 text-sm font-semibold cursor-pointer"
+                      >
+                        {rewritingProduct ? "Writing Final Copy..." : "Generate Complete Copy"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingQuestions(null)}
+                        className="px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 text-sm font-medium cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {result.aiInsights?.productRewrite?.buyerObjections?.length > 0 && (
+                  <div className="mb-5 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                    <div className="text-xs font-bold uppercase text-slate-500 mb-2">
+                      Why Paid-Ad Visitors Hesitate on This Page:
+                    </div>
+                    <ul className="space-y-1.5 text-sm text-slate-700 list-disc pl-5">
+                      {result.aiInsights.productRewrite.buyerObjections.map(
+                        (obj, i) => (
+                          <li key={i}>{obj}</li>
+                        )
+                      )}
+                    </ul>
+                  </div>
+                )}
+
+                {result.aiInsights?.productRewrite?.rewrittenDescription && (
                   <div className="relative bg-slate-900 text-slate-100 rounded-xl p-5 text-sm whitespace-pre-line leading-relaxed">
                     <button
                       type="button"
@@ -608,8 +715,9 @@ export default function Home() {
                       </div>
                     )}
                   </div>
-                </div>
-              )}
+                )}
+              </div>
+            )}
 
             {/* Flagged Products Table + CSV Export */}
             {result.flaggedProducts?.length > 0 && (
@@ -667,7 +775,7 @@ export default function Home() {
                             <button
                               type="button"
                               disabled={rewritingProduct}
-                              onClick={() => rewriteSpecificProduct(p.url)}
+                              onClick={() => inspectProductForQuestions(p.url)}
                               className="px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 font-semibold text-xs cursor-pointer"
                             >
                               {rewritingProduct ? "..." : "Rewrite"}
