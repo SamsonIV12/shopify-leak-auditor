@@ -53,9 +53,8 @@ const productAuditSchema = {
 
 async function runGemini(ai, prompt) {
   const models = [
-    "gemini-4-hydrogen",
-    "gemini-3.8-flash",
-    "gemini-3.5-flash-lite",
+    "gemini-helium",
+    "gemini-4-hydrogen"
   ];
   for (const modelName of models) {
     try {
@@ -128,10 +127,10 @@ Do NOT write a description. Do NOT suggest a rewrite. Just audit. NEVER use em d
 
 1. factsFound: List ONLY facts relevant to the product description (specs, materials, dimensions, claims, reviews, guarantee). Do NOT list shipping times, stock status, or processing times.
 
-2. missingFactsNeeded: List every fact that is MISSING and needs to be collected from the client.
+2. missingFactsNeeded: List ONLY facts needed to WRITE the product description (such as material, dimensions, weight, capacity, box contents, care, differentiator, customer quote, guarantee). Do NOT list operational details like shipping times, contact info, or stock status.
 
 3. flaggedClaims: Flag any claim on the page that is unprovable, redundant, or technically inaccurate.
-CRITICAL RULE FOR flaggedClaims: If the page contains ANY medical or therapeutic claim (e.g. "eliminates pain", "cures", "treats", "heals", "reduces inflammation", "prevents disease"), flag it FIRST as "LIABILITY RISK: [exact quote and why it is a medical/therapeutic claim risk]". This takes priority over all other flags. Never omit a medical claim flag, even if other flags are present.
+CRITICAL RULE FOR flaggedClaims: Only flag as "LIABILITY RISK: [exact quote and explanation]" claims that promise a specific medical or therapeutic OUTCOME (e.g., "eliminates pain", "cures", "regenerates tissue", "reduces inflammation"). Do NOT flag use-case descriptions (e.g., "use during therapy", "accompany your session", "for post-workout recovery") as liability risks—those are context, not outcome promises. Medical outcome liability risks take priority over all other flags.
 
 4. sectionAudit: Evaluate ALL 7 sections below. For each, set status to "MISSING", "WEAK", or "STRONG", and explain why in 1 direct sentence:
    - Headline (has a number or concrete outcome?)
