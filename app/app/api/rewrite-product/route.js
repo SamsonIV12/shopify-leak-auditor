@@ -248,15 +248,6 @@ SCRAPED PRODUCT DATA:
 - Live Page Text: "${liveMainText.slice(0, 2500)}"
 - Refund Policy: "${refundText}"
 
-BEFORE you output the final description, run this self-check:
-- Did I include EVERY spec fact from Step 1? If not, add it.
-- Did I include any banned content (price, alt text, internal notes, "TBD")? If yes, delete it.
-- Does any bullet restate the headline or say something obviously true ("1 pair included")? If yes, replace it with a real spec.
-- Are any units redundant ("dB NRR")? Fix them.
-- Did I drop any fact the user provided? If yes, add it back.
-
-Do NOT output the description until this check passes.   
-
 USER-PROVIDED ANSWERS:
 ${formattedAnswers}
 `;
