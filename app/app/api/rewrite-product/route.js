@@ -58,7 +58,14 @@ const productAuditSchema = {
 };
 
 async function runGemini(ai, prompt) {
-  const models = ["gemini-helium", "gemini-4-hydrogen"];
+  const models = [
+    "gemini-helium",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+  ];
   for (const modelName of models) {
     try {
       const response = await Promise.race([
@@ -71,7 +78,7 @@ async function runGemini(ai, prompt) {
           },
         }),
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("AI timeout")), 25000)
+          setTimeout(() => reject(new Error("AI timeout")), 10000)
         ),
       ]);
       return JSON.parse(response.text);
